@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "library/CoverNames.hpp"
+#include "util/Utf8Path.hpp"
 
 namespace {
 
@@ -20,6 +21,7 @@ void check(bool condition, const char *message) {
 int main() {
   using launcher::library::CoverNames;
   using launcher::library::coverFileName;
+  using launcher::library::coverImagePath;
   using launcher::library::coverNameCandidates;
   using launcher::library::coverRepository;
   using launcher::library::coverTargetPath;
@@ -108,6 +110,15 @@ int main() {
         "A platform without a card folder has no cover path");
   check(coverTargetPath("", launcher::game::GamePlatform::Nes, "x").empty(),
         "No image folder means nowhere to write");
+  // The path handed to the filesystem must not be built from narrow strings: on
+  // Windows that goes through the ANSI code page, which has no mapping for a
+  // Chinese title and throws error 1113 before the file is even probed.
+  const std::filesystem::path chineseCover =
+      coverImagePath("/mnt/SDCARD/Imgs", launcher::game::GamePlatform::Nes, "超级魂斗罗", ".png");
+  check(launcher::paths::toUtf8(chineseCover.filename()) == "超级魂斗罗.png",
+        "A Chinese cover keeps its UTF-8 file name");
+  check(launcher::paths::toUtf8(chineseCover.parent_path().filename()) == "FC",
+        "A Chinese cover still lands in the system folder");
 
   if (failures == 0)
     std::printf("cover name checks passed\n");

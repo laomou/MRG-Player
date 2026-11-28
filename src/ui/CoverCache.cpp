@@ -186,10 +186,13 @@ std::string CoverCache::existingCoverPath(const library::GameEntry &game) {
   // folders under Roms/, with the art named after the game.
   const std::string system(game::platformDescriptor(game.platform).cardDirectory);
   if (!system.empty() && !game.title.empty()) {
-    const std::string name = library::coverFileName(game.title);
     for (const std::string &root : coverRoots_) {
       for (const char *extension : {".png", ".jpg"}) {
-        const fs::path candidate = paths::fromUtf8(root) / system / (name + extension);
+        // Every component is UTF-8, the title included. Appending the title as a
+        // narrow string would build a path through the ANSI code page, and a
+        // Chinese cover name has no mapping there: Windows throws error 1113.
+        const fs::path candidate =
+            library::coverImagePath(root, game.platform, game.title, extension);
         std::error_code code;
         if (fs::is_regular_file(candidate, code) && !code) {
           found = paths::toUtf8(candidate);

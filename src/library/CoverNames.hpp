@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <map>
 #include <string>
 #include <vector>
@@ -47,5 +48,11 @@ using CoverNames = std::map<std::string, std::string>;
 // Imgs/<system>/<title>.png. Empty when the platform has no card folder.
 [[nodiscard]] std::string coverTargetPath(const std::string &root, game::GamePlatform platform,
                                           const std::string &title);
+
+// The same location as a filesystem path. Every component is UTF-8, including
+// the title, so a Chinese cover name is never handed to the ANSI code page on
+// Windows (which has no mapping for it and throws error 1113).
+[[nodiscard]] std::filesystem::path coverImagePath(const std::string &root, game::GamePlatform platform,
+                                                   const std::string &title, const std::string &extension);
 
 }  // namespace launcher::library
