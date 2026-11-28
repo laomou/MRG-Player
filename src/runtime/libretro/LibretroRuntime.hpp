@@ -187,6 +187,10 @@ private:
   // One bit per config::InputAction, sixteen wide so the two turbo bits never
   // collide with a console button bit.
   std::array<std::uint16_t, config::kPlayerCount> inputMask_{};
+  // A tap can arrive and leave between two core frames. The latch keeps its
+  // press visible for one frame, so a fast button never disappears before the
+  // core polls it.
+  std::array<std::uint16_t, config::kPlayerCount> latchedMask_{};
   std::array<AxisState, config::kPlayerCount> axes_{};
   std::array<SDL_JoystickID, config::kPlayerCount> controllerIds_{};
   VideoOptions video_{};

@@ -519,6 +519,38 @@ int main(int, char **) {
   expect(static_cast<std::int16_t>(inputWord(10)) == 23456,
          "the Brick right Y axis did not reach the core");
 
+  // A tap can be shorter than a frame: the press and the release both arrive
+  // before the core polls the joypad. The runtime latches the press for one
+  // frame so the core still sees it; without that this reads back as zero.
+  std::unique_ptr<launcher::runtime::IGameRuntime> tapRuntime =
+      registry.create(launcher::game::GamePlatform::Gba);
+  expect(tapRuntime != nullptr, "a runtime can be created for a fast tap");
+  if (tapRuntime != nullptr) {
+    expect(tapRuntime->load(game, renderer, 80),
+           "the fast tap runtime failed to load");
+    tapRuntime->setInputBindings(launcher::config::defaultInputBindings());
+    SDL_Event tap{};
+    tap.type = SDL_KEYDOWN;
+    tap.key.state = SDL_PRESSED;
+    tap.key.repeat = 0;
+    tap.key.keysym.sym = SDLK_x;
+    tapRuntime->handleEvent(tap);
+    tap.type = SDL_KEYUP;
+    tap.key.state = SDL_RELEASED;
+    tapRuntime->handleEvent(tap);
+    tapRuntime->stepFrame();
+    tapRuntime->stop();
+    std::vector<std::uint8_t> tapBattery;
+    expect(readAll(battery.string(), tapBattery),
+           "cannot read the battery save after a fast tap");
+    std::uint16_t tapWord = 0;
+    if (tapBattery.size() >= 18)
+      std::memcpy(&tapWord, tapBattery.data() + 8 * sizeof(tapWord),
+                  sizeof(tapWord));
+    expect(tapWord == (1U << RETRO_DEVICE_ID_JOYPAD_A),
+           "a tap shorter than a frame did not reach the core joypad mask");
+  }
+
   // The stored choice survives a reload and reaches the core through
   // GET_VARIABLE; resetting drops it and returns to the declared default.
   std::unique_ptr<launcher::runtime::IGameRuntime> resumed =
