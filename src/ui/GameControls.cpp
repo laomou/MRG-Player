@@ -111,14 +111,24 @@ ControlHelp gameControlHelp(game::GamePlatform platform,
   add(InputAction::B);
   add(InputAction::Start);
   add(InputAction::Select);
-  if (platform == game::GamePlatform::Snes || platform == game::GamePlatform::Genesis) {
+  // A keyboard has every button, even when the console did not: the extra
+  // face buttons still reach the core's RetroPad, and the turbo keys are ours.
+  // Hiding them made the help screen look like half the keyboard map was lost.
+  const bool keyboard = device == ControlHelpDevice::Keyboard;
+  if (keyboard || platform == game::GamePlatform::Snes ||
+      platform == game::GamePlatform::Genesis) {
     add(InputAction::X);
     add(InputAction::Y);
   }
-  if (platform == game::GamePlatform::Gba || platform == game::GamePlatform::Snes ||
+  if (keyboard || platform == game::GamePlatform::Gba ||
+      platform == game::GamePlatform::Snes ||
       platform == game::GamePlatform::Genesis) {
     add(InputAction::L);
     add(InputAction::R);
+  }
+  if (keyboard) {
+    add(InputAction::TurboA);
+    add(InputAction::TurboB);
   }
   return help;
 }

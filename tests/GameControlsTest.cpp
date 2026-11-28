@@ -31,13 +31,15 @@ void testGameControls(const char *fontPath) {
     return gameControlHelp(platform, bindings, device, style, Language::English);
   };
   auto nes = help(GamePlatform::Nes, ControlHelpDevice::Keyboard);
-  check(nes.rows.size() == 5 && nes.rows[0].binding == "↑ ↓ ← →" &&
+  check(nes.rows.size() == 11 && nes.rows[0].binding == "↑ ↓ ← →" &&
             nes.rows[1].binding == "X" && nes.rows[1].button == "A" &&
             nes.rows[2].binding == "Z" && nes.rows[2].button == "B" &&
-            nes.pauseKey == "Esc" && controlHelpPageCount(nes) == 1,
-        "NES shows only the five basic rows and keyboard pause");
-  check(help(GamePlatform::GameBoy, ControlHelpDevice::Keyboard).rows.size() == 5,
-        "GB excludes unused shoulders and extra face buttons");
+            nes.rows[5].binding == "S" && nes.rows[5].button == "X" &&
+            nes.rows[9].binding == "C" && nes.rows[9].button == "TURBO A" &&
+            nes.pauseKey == "Esc" && controlHelpPageCount(nes) == 2,
+        "A keyboard shows every mapped action, including RetroPad extras and turbo");
+  check(help(GamePlatform::GameBoy, ControlHelpDevice::Keyboard).rows.size() == 11,
+        "GB still lists the keyboard keys the console itself never had");
   auto gba = help(GamePlatform::Gba, ControlHelpDevice::Brick);
   check(gba.rows.size() == 7 && gba.rows[1].binding == "A" &&
             gba.rows[2].binding == "B" && gba.rows[5].binding == "L1" &&
@@ -70,7 +72,7 @@ void testGameControls(const char *fontPath) {
   bindings.keyboard[static_cast<std::size_t>(InputAction::Up)] = SDLK_w;
   bindings.controller[static_cast<std::size_t>(InputAction::Up)] = SDL_CONTROLLER_BUTTON_Y;
   auto custom = help(GamePlatform::Nes, ControlHelpDevice::Keyboard);
-  check(custom.rows.size() == 8 && custom.rows[0].binding == "W" &&
+  check(custom.rows.size() == 14 && custom.rows[0].binding == "W" &&
             controlHelpPageCount(custom) == 2 &&
             help(GamePlatform::Nes, ControlHelpDevice::Controller).rows[0].binding == "Y",
         "Custom directions are expanded, not mislabelled as the default dpad");
