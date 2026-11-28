@@ -62,6 +62,12 @@ A 或 Start → `Return`；B → `Escape`；X 或 Y → `x`；十字 → 方向�
 `joypadMask()` 再用 `kActionButtons`（同文件 :73-80）把动作位翻成
 `RETRO_DEVICE_ID_JOYPAD_*` 交给核心。port 1 的键盘表是 `kNoKeys{}`，永远是 `SDLK_UNKNOWN`。
 
+**快速点按有一帧锁存。** 事件循环和核心帧不是同一个节拍：一次很快的 `X` 可能按下和抬起都发生在
+两次 `runFrame()` 之间，核心轮询 joypad 时 `inputMask_` 已经归零。所以 `setAction(pressed)`
+会同时写 `latchedMask_`，`joypadMask()` 取 `inputMask_ | latchedMask_`，`runFrame()`
+在每帧末尾清空 latch。这样"短于一帧的点按"至少能被核心看到一帧，长按/松开的语义不变。
+如果改成"latch 永远不清"，按键会粘住；如果删掉 latch，"有概率按了没反应"就会回来。
+
 ## 4. 它为什么反复坏（读这段再动手）
 
 - **教训 1：别再往 settings.ini 里换字段名。** 有一版把键盘拆给两个玩家（P1 挪到 F/G/Q/E，P2 用 WASD），
@@ -81,6 +87,8 @@ A 或 Start → `Return`；B → `Escape`；X 或 Y → `x`；十字 → 方向�
 
 **单测（最快的守门员）**：`tests/LibretroRuntimeTest.cpp` 装好默认绑定后，把 12 个 P1 键全部按住，
 再从核心的电池存档里读回 `saveRam[8]`（stub core 写的 joypad mask），断言整张 mask 都在。
+同一文件里还有一个**快速点按**用例：`X` 的 keydown 和 keyup 都在 `stepFrame()` 之前送进去，
+核心仍必须读回 A 的 bit。这个用例专门守住上面的一帧锁存。
 
 ```sh
 cmake --build build -j 10

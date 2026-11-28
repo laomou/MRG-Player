@@ -483,16 +483,20 @@ void LibretroRuntime::setAction(int player, config::InputAction action, bool pre
     return;
   const std::uint16_t bit = static_cast<std::uint16_t>(1U << index);
   std::uint16_t &mask = inputMask_[static_cast<std::size_t>(player)];
-  if (pressed)
+  if (pressed) {
     mask = static_cast<std::uint16_t>(mask | bit);
-  else
+    latchedMask_[static_cast<std::size_t>(player)] |=
+        static_cast<std::uint16_t>(bit);
+  } else {
     mask = static_cast<std::uint16_t>(mask & static_cast<std::uint16_t>(~bit));
-  // The joypad mask is rebuilt from inputMask_ on every core query, so a turbo
-  // release needs no extra work here.
+  }
+  // The joypad mask is rebuilt on every core query from inputMask_ plus the
+  // one-frame latch, so a turbo release needs no extra work here.
 }
 
 void LibretroRuntime::resetPlayers() noexcept {
   inputMask_.fill(0);
+  latchedMask_.fill(0);
   axes_.fill(AxisState{});
 }
 
@@ -536,7 +540,8 @@ void LibretroRuntime::setControllerAxis(int player, SDL_GameControllerAxis axis,
 
 std::uint16_t LibretroRuntime::joypadMask(int player) const noexcept {
   const std::size_t port = static_cast<std::size_t>(player);
-  const std::uint16_t held = inputMask_[port];
+  const std::uint16_t held =
+      static_cast<std::uint16_t>(inputMask_[port] | latchedMask_[port]);
   std::uint16_t mask = 0;
   for (std::size_t index = 0; index < config::kInputActionCount; ++index) {
     if (kActionButtons[index] == kNoCoreButton)
@@ -1010,6 +1015,9 @@ void LibretroRuntime::runFrame() {
     core_.run();
   }
   turboPulse_ = false;
+  // Every frame that consumed the latch clears it; a press that arrives while
+  // this frame runs starts the next latch instead of leaking into a later one.
+  latchedMask_.fill(0);
   ++frameCount_;
   // Rewind samples the machine every other frame; runahead already owns the
   // serializer and the two would fight over the same timeline.
