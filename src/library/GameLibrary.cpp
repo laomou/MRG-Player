@@ -23,14 +23,11 @@ namespace fs = std::filesystem;
 // tile, so an empty library still shows a full row instead of a short one.
 constexpr std::size_t kPlaceholderCount = 10;
 constexpr std::uintmax_t kMaximumGameSize = 64U * 1024U * 1024U;
-// V3 replaced the managed copies with the path of the ROM on the card or in the
-// ROM folder; older files still load and are rewritten as V3 on the next save.
-constexpr const char *kMetadataHeader = "MRG_LIBRARY_METADATA_V3";
-constexpr const char *kMetadataHeaderV2 = "MRG_LIBRARY_METADATA_V2";
-constexpr const char *kMetadataHeaderV1 = "MRG_LIBRARY_METADATA_V1";
-constexpr std::size_t kMetadataFieldCountV1 = 6;
-constexpr std::size_t kMetadataFieldCountV2 = 10;
-constexpr std::size_t kMetadataFieldCountV3 = 11;
+// One header, one field layout: the library indexes the ROM where it lies and
+// the columns are not migrated from older builds. The name stays V1 because the
+// file is still the first thing a reader sees, not because the columns are old.
+constexpr const char *kMetadataHeader = "MRG_LIBRARY_METADATA_V1";
+constexpr std::size_t kMetadataFieldCount = 11;
 
 std::string lowerAscii(std::string value) {
   std::transform(
@@ -465,20 +462,15 @@ bool GameLibrary::loadMetadata() {
     error_ = "Game library metadata has an unsupported format";
     return false;
   }
-  const bool version3 = line == kMetadataHeader;
-  const bool version2 = line == kMetadataHeaderV2;
-  if (!version3 && !version2 && line != kMetadataHeaderV1) {
+  if (line != kMetadataHeader) {
     error_ = "Game library metadata has an unsupported format";
     return false;
   }
-  const std::size_t expectedFields =
-      version3 ? kMetadataFieldCountV3
-               : (version2 ? kMetadataFieldCountV2 : kMetadataFieldCountV1);
   while (std::getline(input, line)) {
     if (line.empty())
       continue;
     const std::vector<std::string> fields = splitMetadataLine(line);
-    if (fields.size() != expectedFields)
+    if (fields.size() != kMetadataFieldCount)
       continue;
     try {
       const int platformValue = std::stoi(fields[0]);
@@ -487,18 +479,15 @@ bool GameLibrary::loadMetadata() {
       metadata.favorite = fields[2] == "1";
       metadata.playSeconds = std::stoull(fields[3]);
       metadata.lastPlayed = std::stoll(fields[4]);
-      const std::size_t titleField = expectedFields - 1;
-      if (version3 || version2) {
-        metadata.hasVideoOverride = fields[5] == "1";
-        metadata.video.aspect = static_cast<runtime::AspectMode>(
-            std::clamp(std::stoi(fields[6]), 0, 2));
-        metadata.video.integerScale = fields[7] == "1";
-        metadata.video.overscan =
-            std::clamp(std::stoi(fields[8]), 0, runtime::kMaxOverscan);
-      }
-      if (version3 && !decodeField(fields[9], metadata.path))
+      metadata.hasVideoOverride = fields[5] == "1";
+      metadata.video.aspect = static_cast<runtime::AspectMode>(
+          std::clamp(std::stoi(fields[6]), 0, 2));
+      metadata.video.integerScale = fields[7] == "1";
+      metadata.video.overscan =
+          std::clamp(std::stoi(fields[8]), 0, runtime::kMaxOverscan);
+      if (!decodeField(fields[9], metadata.path))
         continue;
-      if (!decodeField(fields[titleField], metadata.customTitle))
+      if (!decodeField(fields[10], metadata.customTitle))
         continue;
       metadata_[metadataKey(fields[1], platform)] = std::move(metadata);
     } catch (...) {

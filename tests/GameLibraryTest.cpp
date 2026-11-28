@@ -164,43 +164,6 @@ int main() {
   ok &= check(rescanned.slotCount() == 10,
               "small populated library retains ten carousel slots");
 
-  // An entry written by a build that copied ROMs has no path of its own. The
-  // first scan adopts the copy; the next import of the real file reclaims it.
-  {
-    const fs::path legacyDir = root / "legacy-copy";
-    const fs::path legacyPlatform = legacyDir / "FC";
-    fs::create_directories(legacyPlatform, ec);
-    ok &= check(!ec, "create the copy-era library folder");
-    const fs::path legacySource = sources / "legacy.nes";
-    ok &= check(writeBytes(legacySource, makeRom(0x55)), "write a legacy ROM");
-    const std::string legacyId = launcher::library::contentIdForPath(
-        legacySource.string(), launcher::game::GamePlatform::Nes);
-    ok &= check(legacyId.size() == 16, "hash a ROM into a content id");
-    const fs::path legacyCopy =
-        legacyPlatform / ("legacy__" + legacyId + ".nes");
-    ok &= check(writeBytes(legacyCopy, makeRom(0x55)),
-                "write the copy the old build made");
-    {
-      std::ofstream output(legacyDir / "metadata.tsv", std::ios::trunc);
-      output << "MRG_LIBRARY_METADATA_V2" << "\n"
-             << "1\t" << legacyId << "\t1\t9\t7\t0\t0\t0\t0\tOld Copy"
-             << "\n";
-    }
-    GameLibrary adopted(legacyDir.string());
-    ok &= check(adopted.initialize(), "load a library from the copy era");
-    ok &= check(adopted.entries().size() == 1 &&
-                    adopted.entries()[0].filePath == legacyCopy.string(),
-                "the old copy is adopted into the index");
-    ok &= check(adopted.importGame(legacySource.string()) ==
-                    ImportStatus::AlreadyPresent,
-                "the real file replaces the old copy");
-    ok &= check(!fs::exists(legacyCopy), "the old copy is reclaimed");
-    ok &= check(adopted.entries().size() == 1 &&
-                    adopted.entries()[0].filePath ==
-                        launcher::paths::toUtf8(fs::absolute(legacySource)),
-                "the entry follows the file the player already had");
-  }
-
   const std::string firstId = library.entries()[0].id;
   const int metadataIndex =
       rescanned.indexOfId(firstId, launcher::game::GamePlatform::Nes);
@@ -341,7 +304,8 @@ int main() {
                                       overrideReadBack),
               "cleared override is gone");
 
-  // V1 metadata still loads, and the next save upgrades it to V3.
+  // The header is a name, not a migration contract: a six-column file from an
+  // older build is not translated, it is ignored.
   const fs::path legacyMetadataDir = root / "legacy-metadata";
   fs::create_directories(legacyMetadataDir, ec);
   {
@@ -350,29 +314,9 @@ int main() {
            << "\t1\t77\t1234\tLegacy Title" << "\n";
   }
   GameLibrary legacyMetadata(legacyMetadataDir.string());
-  ok &= check(legacyMetadata.initialize(), "load V1 library metadata");
-  launcher::runtime::VideoOptions legacyProbe;
-  legacyProbe.overscan = 4;
-  ok &= check(!legacyMetadata.videoOverride(firstId,
-                                           launcher::game::GamePlatform::Nes,
-                                           legacyProbe) &&
-                  legacyProbe.overscan == 4,
-              "V1 metadata has no display override");
-  ok &= check(legacyMetadata.setVideoOverride(firstId,
-                                              launcher::game::GamePlatform::Nes,
-                                              overrideVideo),
-              "saving upgrades V1 metadata");
-  {
-    std::ifstream upgraded(legacyMetadataDir / "metadata.tsv");
-    std::string upgradedHeader;
-    std::getline(upgraded, upgradedHeader);
-    const std::string upgradedRow{std::istreambuf_iterator<char>(upgraded),
-                                  std::istreambuf_iterator<char>()};
-    ok &= check(upgradedHeader == "MRG_LIBRARY_METADATA_V3",
-                "metadata is rewritten as V3");
-    ok &= check(upgradedRow.find("Legacy Title") != std::string::npos,
-                "upgrade keeps the V1 title");
-  }
+  ok &= check(legacyMetadata.initialize(), "the shared header still loads");
+  ok &= check(legacyMetadata.entries().empty(),
+              "six-column rows are not migrated");
 
   launcher::AppSettings writtenSettings;
   writtenSettings.language = 1;
