@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <string_view>
 
+#include "util/Utf8Path.hpp"
+
 namespace launcher::library {
 namespace {
 
@@ -333,6 +335,15 @@ std::string coverTargetPath(const std::string &root, game::GamePlatform platform
   if (base.empty())
     return {};
   return base + "/" + system + "/" + coverFileName(title) + ".png";
+}
+
+std::filesystem::path coverImagePath(const std::string &root, game::GamePlatform platform,
+                                     const std::string &title, const std::string &extension) {
+  const std::string system(game::platformDescriptor(platform).cardDirectory);
+  if (root.empty() || system.empty())
+    return {};
+  return paths::fromUtf8(root) / paths::fromUtf8(system) /
+         paths::fromUtf8(coverFileName(title) + extension);
 }
 
 }  // namespace launcher::library
