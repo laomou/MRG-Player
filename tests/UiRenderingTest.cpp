@@ -528,7 +528,9 @@ int main(int argc, char **argv) {
 
   // The management drawer receives the active theme colour instead of owning a
   // stale yellow accent. Sample an empty part of the selected row so text does
-  // not affect the pixel.
+  // not affect the pixel. The drawer is 407 px tall and centred, so its first
+  // row spans 315.5..365.5 on this canvas: 340 is the middle of that plate and
+  // the two-pixel focus ring starts three pixels above it, at row 313.
   SDL_Surface *managementSurface = SDL_CreateRGBSurfaceWithFormat(
       0, kCanvasWidth, kCanvasHeight, 32, SDL_PIXELFORMAT_RGBA32);
   check(managementSurface != nullptr, SDL_GetError());
@@ -560,7 +562,7 @@ int main(int argc, char **argv) {
         "The management selection follows the active theme accent");
   const auto *managementFocusRow = reinterpret_cast<const Uint32 *>(
       static_cast<const Uint8 *>(managementSurface->pixels) +
-      304 * managementSurface->pitch);
+      313 * managementSurface->pitch);
   SDL_GetRGBA(managementFocusRow[1000], managementSurface->format,
               &managementR, &managementG, &managementB, &managementA);
   check(managementR == kFocusColor.r && managementG == kFocusColor.g &&
@@ -642,7 +644,7 @@ int main(int argc, char **argv) {
       clearPreview();
       drawGameManagementOverlay(managementRenderer, managementEntry, 0,
           ManagementDialog::Menu, 0, false, language, accent);
-      check(pixelEquals(1160, 340, accent) && pixelEquals(1000, 304, kFocusColor),
+      check(pixelEquals(1160, 340, accent) && pixelEquals(1000, 313, kFocusColor),
             "Management rows retain every theme accent and the system focus ring");
       clearPreview();
       drawGameManagementOverlay(managementRenderer, managementEntry, 3,
@@ -691,9 +693,11 @@ int main(int argc, char **argv) {
         drawSettings(managementRenderer, settings, category, 0, false, {},
                      launcher::config::ControllerStyle::Xbox, {},
                      managementPrompts, false, 1);
+        // The cores table now starts at 320 (it used to hug the heading at
+        // 280), so its first row's ring sits at 317.
         const int top = category == 0 || category == 1 ? 222
                         : category == 3 ? 216
-                                        : 280;
+                                        : 320;
         check(pixelEquals(900, top - 3, kFocusColor),
               "Every settings row style shares the focus primitive");
       }
