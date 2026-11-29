@@ -249,6 +249,7 @@ add_library(runtime-libretro STATIC
   src/util/Download.cpp
   src/util/Sha256.cpp
   src/util/Version.cpp
+  src/util/Updater.cpp
 )
 target_include_directories(runtime-libretro PUBLIC src third_party/libretro)
 mrg_configure_target(runtime-libretro)
