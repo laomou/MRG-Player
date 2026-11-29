@@ -289,9 +289,10 @@ int main(int argc, char **argv) {
     check(refresh.size() == 2 && refresh[1].label == "REFRESH",
           "The core page spends the action key on the refresh button");
     const auto about = settingsFooterHints(7, 0, {}, false, english, prompts);
-    check(about.size() == 1 && about[0].label == "BACK" &&
-              !about[0].accent,
-          "About only reports, so it offers back and no change");
+    check(about.size() == 2 && about[0].label == "BACK" &&
+              !about[0].accent && about[1].label == "CHECK FOR UPDATES" &&
+              about[1].key == "ENTER" && about[1].accent,
+          "About names the key that asks GitHub for a newer release");
   }
   check(managementInfoBackAt(640, 520) &&
             !managementInfoBackAt(640, 495.9f) &&

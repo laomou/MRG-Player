@@ -238,6 +238,9 @@ enum class TextId {
   // keeps working offline, it just stops asking.
   CoversOffline,
   Delete,
+  // The About page can ask GitHub for a newer release, so it is not a page
+  // of read-only rows any more.
+  CheckForUpdates,
   Count
 };
 
