@@ -35,7 +35,7 @@ const PauseLayout &pauseLayout() {
     // The card is exactly as tall as its nine rows: it floats in the middle of
     // the canvas instead of running the full height with a key legend under the
     // last row.
-    constexpr float kTopInset = 32.0f;
+    constexpr float kTopInset = 30.0f;
     constexpr float kBottomInset = 24.0f;
     constexpr float kHeaderHeight = 91.0f;
     constexpr float kGap = 13.0f;

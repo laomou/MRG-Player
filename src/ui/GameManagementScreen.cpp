@@ -35,7 +35,7 @@ struct ManagementLayout {
 const ManagementLayout &managementLayout() {
   static const ManagementLayout layout = [] {
     constexpr float kMargin = 57.0f;
-    constexpr float kPanelWidth = 437.0f;
+    constexpr float kPanelWidth = 442.0f;
     const float width = static_cast<float>(kCanvasWidth);
     const float height = static_cast<float>(kCanvasHeight);
     // The drawer is exactly as tall as its six rows: it floats in the middle of
