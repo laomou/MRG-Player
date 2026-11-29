@@ -261,46 +261,75 @@ void drawCard(SDL_Renderer *renderer, const CardBox &box, bool selected,
 
 // The tile at the end of the shelf is not a card: a ring and four squares say
 // "there is more" without pretending to be a game. There is no outline
-// primitive, so the ring is stroked in short radial segments; at this size the
-// joins are invisible.
+// primitive, so the band is filled row by row the way circle() is: stroking it
+// in short radial segments left gaps wherever the rounding landed the segment
+// ends on a new pixel, and the ring read as a dotted outline.
 void drawRing(SDL_Renderer *renderer, float centreX, float centreY, float radius,
               float thickness, SDL_Color color) {
-  if (renderer == nullptr || radius <= 0.0f)
+  if (renderer == nullptr || radius <= 0.0f || thickness <= 0.0f)
     return;
   SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-  SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
-  // Enough segments that the stroke reads as a ring instead of a dotted line;
-  // the lines are drawn radially and this keeps their ends overlapping.
-  const int steps = std::max(180, static_cast<int>(radius * 8.0f));
-  const float inner = radius - thickness * 0.5f;
+  const float inner = std::max(0.0f, radius - thickness * 0.5f);
   const float outer = radius + thickness * 0.5f;
-  for (int i = 0; i < steps; ++i) {
-    const float angle = 6.2831853f * static_cast<float>(i) /
-                        static_cast<float>(steps);
-    const float cosAngle = std::cos(angle);
-    const float sinAngle = std::sin(angle);
-    SDL_RenderDrawLine(
-        renderer, static_cast<int>(std::lround(centreX + cosAngle * inner)),
-        static_cast<int>(std::lround(centreY + sinAngle * inner)),
-        static_cast<int>(std::lround(centreX + cosAngle * outer)),
-        static_cast<int>(std::lround(centreY + sinAngle * outer)));
+  const int firstRow = static_cast<int>(std::lround(centreY - outer));
+  const int rows = std::max(1, static_cast<int>(std::lround(outer * 2.0f)));
+  // Four samples per row, blended once through the row's alpha, so the edge is
+  // soft without the band being painted over itself four times.
+  constexpr int kRowSamples = 4;
+  for (int row = 0; row < rows; ++row) {
+    const float rowTop = static_cast<float>(firstRow + row);
+    int covered = 0;
+    float widest = 0.0f;
+    float hole = 0.0f;
+    for (int part = 0; part < kRowSamples; ++part) {
+      const float offset =
+          rowTop + (static_cast<float>(part) + 0.5f) / kRowSamples - centreY;
+      const float distance = std::abs(offset);
+      if (distance >= outer)
+        continue;
+      ++covered;
+      widest = std::max(widest, std::sqrt(outer * outer - distance * distance));
+      if (distance < inner)
+        hole = std::max(hole, std::sqrt(inner * inner - distance * distance));
+    }
+    if (covered == 0)
+      continue;
+    SDL_Color shade = color;
+    shade.a = static_cast<Uint8>(std::lround(static_cast<float>(color.a) *
+                                            covered / kRowSamples));
+    SDL_SetRenderDrawColor(renderer, shade.r, shade.g, shade.b, shade.a);
+    const int leftOuter = static_cast<int>(std::lround(centreX - widest));
+    const int leftInner = static_cast<int>(std::lround(centreX - hole));
+    const int rightInner = static_cast<int>(std::lround(centreX + hole));
+    const int rightOuter = static_cast<int>(std::lround(centreX + widest));
+    if (leftInner > leftOuter)
+      SDL_RenderDrawLine(renderer, leftOuter, firstRow + row, leftInner - 1,
+                         firstRow + row);
+    if (rightOuter > rightInner)
+      SDL_RenderDrawLine(renderer, rightInner, firstRow + row, rightOuter - 1,
+                         firstRow + row);
   }
 }
 
 void drawMoreTile(SDL_Renderer *renderer, const CardBox &box, bool selected,
                   bool focused, float focusOpacity, SDL_Color accent,
                   i18n::Language language) {
-  const float radius = box.width * 0.40f;
   const float centreX = box.x + box.width * 0.5f;
-  // The tile is a disc, not a card: it sits on the same centre line as the
-  // covers either side of it, so the ring reads as part of the page.
-  const float centreY = box.y + box.height * 0.5f;
+  // The disc and its label read as one mark, so the pair is centred in the
+  // cell instead of the disc alone: a disc centred on its own left the label
+  // pinned to the cell's top edge with barely a hair of air under it.
+  const float radius = box.width * 0.35f;
+  const float labelHeight = 20.0f;
+  const float labelGap = box.width * 0.10f;
+  const float group = labelHeight + labelGap + radius * 2.0f;
+  const float groupTop = box.y + (box.height - group) * 0.5f;
+  const float centreY = groupTop + labelHeight + labelGap + radius;
   const std::string label =
       i18n::tr(i18n::TextId::MoreGames, language);
   // The label belongs to the tile, not to the row: fit it to the tile's own
   // width so the last column cannot push it through the shelf's clip edge.
   centeredText(renderer, static_cast<int>(centreX),
-               static_cast<int>(centreY - radius - 34.0f),
+               static_cast<int>(groupTop),
                fitText(label, static_cast<int>(box.width), 2), 2,
                {255, 255, 255, 255});
   // The ring is the tile's body: a lighter stroke when it is merely on screen,
@@ -319,8 +348,9 @@ void drawMoreTile(SDL_Renderer *renderer, const CardBox &box, bool selected,
   }
   if (focused) {
     // A second, whiter ring outside the accent one, so the tile reads as chosen
-    // even when the accent is close to the background.
-    drawRing(renderer, centreX, centreY, radius + 6.0f, 2.0f,
+    // even when the accent is close to the background. It keeps a real gap:
+    // hugging the accent stroke made the two rings read as one thick outline.
+    drawRing(renderer, centreX, centreY, radius + radius * 0.18f, 2.0f,
              {255, 255, 255, static_cast<Uint8>(235.0f * focusOpacity)});
   }
 }
@@ -483,6 +513,10 @@ void drawHome(SDL_Renderer *renderer, int selectedGame, Uint64 toastUntil, std::
                    focusOpacity, accent, language);
       continue;
     }
+    // The More tile ends the shelf: a slot after it would read as a game that
+    // failed to load instead of as empty page shape.
+    if (moreSlot >= 0 && index > moreSlot)
+      break;
     const library::GameEntry *entry =
         index >= 0 && index < static_cast<int>(gameLibrary.entries().size())
             ? &gameLibrary.entries()[static_cast<std::size_t>(index)]
