@@ -284,9 +284,7 @@ export LD_LIBRARY_PATH=$LD_LIBRARY_PATH:$progdir
 export MRG_CORES_DIR=$progdir/cores
 
 # 用户数据：存档/缩略图/配置，与 pak 分离，升级不丢
-# 旧目录只在一版里指定，首次启动会整体并入新目录
 export MRG_DATA_DIR=$SDCARD/.userdata/mrgplayer
-export MRG_LEGACY_DATA_DIR=$SDCARD/.userdata/mrg
 mkdir -p "$MRG_DATA_DIR"
 
 # 游戏来源：pak 自带的 roms/ 加上卡上的 Roms/，首次启动自动导入

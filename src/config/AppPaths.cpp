@@ -108,16 +108,6 @@ std::string dataRoot() {
   return preferenceRoot("MRGPlayer");
 }
 
-std::string legacyDataRoot() {
-  // A device build names the folder it used before the rename, so the launcher
-  // can fold that tree into the new root on the first start. The variable is
-  // empty on a fresh card and on a desktop, where no older device root exists.
-  if (const char *override = std::getenv("MRG_LEGACY_DATA_DIR");
-      override != nullptr && override[0] != '\0')
-    return withTrailingSeparator(override);
-  return {};
-}
-
 std::string cardRoot() {
   // One volume holds both halves of a card: the Roms/ and Imgs/ trees the stock
   // launcher reads, and the hidden folder the pak keeps its saves in. SDL knows

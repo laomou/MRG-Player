@@ -22,14 +22,14 @@ namespace fs = std::filesystem;
 constexpr std::uintmax_t kMaximumGameSize = 64U * 1024U * 1024U;
 
 constexpr PlatformDescriptor kUnknown{GamePlatform::Unknown, "unknown", "UNKNOWN", "GAME FILE", "unknown",
-                                    "", ""};
+                                    ""};
 
 constexpr std::array<PlatformDescriptor, 5> kDescriptors{{
-    {GamePlatform::Nes, "nes", "FC (NES)", ".NES ROM", "FC", "FC", "nes"},
-    {GamePlatform::Gba, "gba", "GAME BOY ADVANCE", ".GBA ROM", "GBA", "GBA", "gba"},
-    {GamePlatform::Snes, "snes", "SFC (SNES)", ".SFC ROM", "SFC", "SFC", "snes"},
-    {GamePlatform::GameBoy, "gb", "GAME BOY", ".GB ROM", "GB", "GB", "gb"},
-    {GamePlatform::Genesis, "genesis", "MD (GENESIS)", ".MD ROM", "MD", "MD", "genesis"},
+    {GamePlatform::Nes, "nes", "FC (NES)", ".NES ROM", "FC", "FC"},
+    {GamePlatform::Gba, "gba", "GAME BOY ADVANCE", ".GBA ROM", "GBA", "GBA"},
+    {GamePlatform::Snes, "snes", "SFC (SNES)", ".SFC ROM", "SFC", "SFC"},
+    {GamePlatform::GameBoy, "gb", "GAME BOY", ".GB ROM", "GB", "GB"},
+    {GamePlatform::Genesis, "genesis", "MD (GENESIS)", ".MD ROM", "MD", "MD"},
 }};
 
 struct ExtensionMap {

@@ -187,42 +187,6 @@ std::vector<std::string> splitMetadataLine(const std::string &line) {
   }
 }
 
-// The copy an earlier build made of this game, if it is still on the disk. The
-// name ended in "__<id>", which is enough to recognise it by content alone.
-fs::path legacyManagedFile(const fs::path &directory,
-                           game::GamePlatform platform,
-                           const std::string &id) {
-  if (directory.empty() || id.empty())
-    return {};
-  const game::PlatformDescriptor &descriptor =
-      game::platformDescriptor(platform);
-  const std::string suffix = "__" + id;
-  const std::string_view folders[] = {descriptor.managedDirectory,
-                                      descriptor.legacyManagedDirectory};
-  for (const std::string_view folder : folders) {
-    if (folder.empty())
-      continue;
-    const fs::path platformDirectory = directory / paths::fromUtf8(std::string(folder));
-    std::error_code ec;
-    if (!fs::is_directory(platformDirectory, ec))
-      continue;
-    for (const fs::directory_entry &item :
-         fs::directory_iterator(platformDirectory, ec)) {
-      if (!item.is_regular_file(ec)) {
-        ec.clear();
-        continue;
-      }
-      const std::string stem = paths::toUtf8(item.path().stem());
-      if (stem.size() <= suffix.size())
-        continue;
-      if (stem.compare(stem.size() - suffix.size(), suffix.size(), suffix) ==
-          0)
-        return item.path();
-    }
-  }
-  return {};
-}
-
 } // namespace
 
 std::string contentIdForPath(const std::string &path,
@@ -588,7 +552,6 @@ bool GameLibrary::refresh() {
   // and an entry whose file is gone keeps its save data and is left alone until
   // the player points the launcher at the game again.
   std::error_code ec;
-  bool adopted = false;
   // Set when a check ran, so the new stamps reach the file before the next
   // start; without this every start would pay for the same checks again.
   bool restamped = false;
@@ -611,16 +574,8 @@ bool GameLibrary::refresh() {
         !fs::is_regular_file(paths::fromUtf8(details.path), ec))
       details.path.clear();
     ec.clear();
-    if (details.path.empty()) {
-      // An entry written before the library remembered paths: take over the
-      // copy the old build made, once, and remember where it is from now on.
-      const fs::path copy =
-          legacyManagedFile(paths::fromUtf8(directory_), platform, id);
-      if (copy.empty())
-        continue;
-      details.path = paths::toUtf8(copy);
-      adopted = true;
-    }
+    if (details.path.empty())
+      continue;
     std::string validationError;
     // Checking a zip has to open it, and opening it decompresses the ROM inside:
     // seconds of work per start once a library is full of them. The size and
@@ -646,7 +601,7 @@ bool GameLibrary::refresh() {
     entries_.push_back({id, title, details.path, platform, details.favorite,
                         details.playSeconds, details.lastPlayed});
   }
-  if (adopted || restamped)
+  if (restamped)
     (void)saveMetadata();
   std::sort(entries_.begin(), entries_.end(),
             [](const GameEntry &left, const GameEntry &right) {

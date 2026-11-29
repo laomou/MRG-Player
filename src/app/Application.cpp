@@ -329,10 +329,8 @@ int Application::run(int argc, char **argv) {
 
   AppSettings settings;
   loadSettings(settings);
-  // Folders an earlier build wrote are folded into the current names before
-  // anything reads them, and a staged ROM copy left by a crash is dropped: a run
-  // puts back the one it needs.
-  config::migrateDataLayout();
+  // A staged ROM copy left by a crash is dropped: a run puts back the one it
+  // needs.
   config::clearRomCache();
   if (options.languageOverride >= 0)
     settings.language = options.languageOverride;

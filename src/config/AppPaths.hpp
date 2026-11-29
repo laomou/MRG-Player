@@ -7,9 +7,6 @@
 namespace launcher::config {
 
 [[nodiscard]] std::string dataRoot();
-// Data root used by the build before the card folder was renamed, named by
-// MRG_LEGACY_DATA_DIR for one release. Empty when there is nothing to fold in.
-[[nodiscard]] std::string legacyDataRoot();
 // Directory for one class of runtime data, for example "saves" and "FC". It is
 // created if missing.
 [[nodiscard]] std::string dataSubdirectory(std::string_view first, std::string_view second);

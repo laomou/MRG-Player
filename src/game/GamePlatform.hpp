@@ -23,10 +23,6 @@ struct PlatformDescriptor {
   // empty when it has none. The launcher's own folders are named the same way,
   // so one system has one name everywhere a player can see it.
   std::string_view cardDirectory;
-  // What an earlier build called the managed folder, before it used the card's
-  // names. Kept so the data a player already owns can be moved once instead of
-  // being orphaned.
-  std::string_view legacyManagedDirectory;
 };
 
 [[nodiscard]] const PlatformDescriptor &platformDescriptor(GamePlatform platform) noexcept;
