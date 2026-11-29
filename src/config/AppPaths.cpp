@@ -186,4 +186,23 @@ std::string dataSubdirectory(std::string_view first, std::string_view second) {
   return paths::toUtf8(directory);
 }
 
+std::string certificateBundlePath() {
+  // The pak copies assets/ into res/, the desktop install puts the same file in
+  // share/mrg-player, and a build tree keeps it next to the executable. The
+  // firmware ships no /etc/ssl/certs, so on the handheld this is the only way an
+  // HTTPS request can be verified at all.
+  const std::string executable = executableDirectory();
+  const std::string candidates[] = {
+      executable + "res/ca-certificates.crt",
+      executable + "assets/ca-certificates.crt",
+      executable + "../share/mrg-player/ca-certificates.crt",
+  };
+  for (const std::string &candidate : candidates) {
+    std::error_code ec;
+    if (fs::is_regular_file(paths::fromUtf8(candidate), ec) && !ec)
+      return candidate;
+  }
+  return {};
+}
+
 } // namespace launcher::config

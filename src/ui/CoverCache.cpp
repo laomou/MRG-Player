@@ -297,12 +297,19 @@ void CoverCache::startDownload(const library::GameEntry &game) {
     std::error_code made;
     fs::create_directories(paths::fromUtf8(target).parent_path(), made);
     const std::string partial = target + ".part";
+    // The handheld firmware ships no CA store, so the bundle that travels with
+    // the pak is the only way this request can be verified there; without one
+    // the download falls back to an unverified connection rather than failing.
+    io::DownloadOptions downloadOptions;
+    downloadOptions.caBundle = config::certificateBundlePath();
+    downloadOptions.allowInsecure = downloadOptions.caBundle.empty();
     bool ok = false;
     for (const std::string &url : urls) {
       std::uint64_t bytes = 0;
       std::string error;
       const io::DownloadStatus status =
-          io::downloadFile(url, partial, kMaximumCoverBytes, bytes, error);
+          io::downloadFile(url, partial, kMaximumCoverBytes, bytes, error,
+                           downloadOptions);
       if (status == io::DownloadStatus::Network) {
         job->networkFailure = true;
         std::error_code code;
