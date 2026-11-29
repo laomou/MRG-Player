@@ -1659,18 +1659,11 @@ int Application::run(int argc, char **argv) {
     selectedGame = static_cast<int>(moreOrder[static_cast<std::size_t>(moreCursor)]);
     (void)openManagement(ui::ManagementDialog::Menu, Screen::More);
   };
-  // B is the way off the shelf: the handheld closes the pak immediately, the
-  // desktop asks first because it may be the only window on screen.
+  // B is the way off the shelf. Every platform asks first: B is easy to hit
+  // by mistake, and a handheld has no window to reopen once the pak is gone.
   auto requestExit = [&] {
-#if defined(MRG_PLATFORM_TRIMUI)
-    // B is the only way off the shelf on a handheld, and the stock desktop
-    // closes an app with it: nothing here can be lost, so the launcher leaves
-    // the way every other pak does.
-    running = false;
-#else
     quitConfirm = true;
     quitChoice = 0;
-#endif
   };
   // The strip is a legend for the pointer too: 0 confirms whatever has focus,
   // 1 opens the game drawer, 2 requests exit. The keys never land on it, so a
