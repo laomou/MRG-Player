@@ -627,18 +627,17 @@ MoreLayout moreLayout() {
   const float width = static_cast<float>(kCanvasWidth);
   const float height = static_cast<float>(kCanvasHeight);
   MoreLayout layout;
-  // The cover wall uses the same five-by-three page as the design: five columns
-  // and three rows, with the cards as large as that page allows. The old code
-  // picked a column count to maximise the card, which made the covers smaller
-  // than the shelf even though the wall has more room.
+  // Two rows of five give the covers more height and more air than the old
+  // three-row page. The wall still reads as the same five-column shelf, but ten
+  // covers fit per page instead of fifteen.
   layout.marginX = std::round(width * (46.0f / 1024.0f));
   layout.rowRight = width - layout.marginX;
-  layout.gridTop = std::round(height * (158.0f / 768.0f));
+  layout.gridTop = std::round(height * (220.0f / 768.0f));
   layout.gridBottom = std::round(height * (660.0f / 768.0f));
   layout.gap = std::round(width * (9.0f / 1024.0f));
   layout.gapY = std::round(height * (13.0f / 768.0f));
   layout.columns = 5;
-  layout.rows = 3;
+  layout.rows = 2;
   const float span = layout.rowRight - layout.marginX;
   const float area = layout.gridBottom - layout.gridTop;
   layout.cardWidth =
@@ -715,21 +714,21 @@ void drawMoreGames(SDL_Renderer *renderer,
   // covers start high and the page keeps its height for the grid.
   drawBackground(renderer, style, nullptr, /*scene=*/false);
 
-  text(renderer, static_cast<int>(layout.marginX), 72,
+  text(renderer, static_cast<int>(layout.marginX), 110,
        tr(TextId::GameLibrary, language), 1, accent);
-  text(renderer, static_cast<int>(layout.marginX), 94,
-       tr(TextId::MoreTitle, language), 3, {255, 255, 255, 255});
   text(renderer, static_cast<int>(layout.marginX), 132,
+       tr(TextId::MoreTitle, language), 3, {255, 255, 255, 255});
+  text(renderer, static_cast<int>(layout.marginX), 170,
        tr(TextId::MoreSubtitle, language), 1, {191, 201, 220, 255});
 
   const std::string sortLabel = tr(TextId::MoreSort, language);
   text(renderer,
-       static_cast<int>(layout.rowRight) - textWidth(sortLabel, 1), 72,
+       static_cast<int>(layout.rowRight) - textWidth(sortLabel, 1), 110,
        sortLabel, 1, {191, 201, 220, 255});
   const std::string pageLabel =
       std::to_string(page + 1) + " / " + std::to_string(pageCount);
   text(renderer,
-       static_cast<int>(layout.rowRight) - textWidth(pageLabel, 1), 96,
+       static_cast<int>(layout.rowRight) - textWidth(pageLabel, 1), 136,
        pageLabel, 1, {191, 201, 220, 255});
 
   // The grid slides by rows, so both the page above and the page below stay
