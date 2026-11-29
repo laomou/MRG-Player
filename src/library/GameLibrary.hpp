@@ -75,6 +75,12 @@ private:
     // Where the ROM lives. The library indexes files, it does not copy them, so
     // the path is the only thing tying an entry to the bytes on the card.
     std::string path;
+    // What the file looked like the last time it passed validation. A start
+    // re-checks every entry, and checking a zip means inflating the whole ROM
+    // inside it, so an unchanged file is recognised by size and mtime and left
+    // alone. Zero means "never checked", which forces the one slow pass.
+    std::uint64_t validatedSize = 0;
+    std::int64_t validatedMtime = 0;
   };
 
   bool refresh();

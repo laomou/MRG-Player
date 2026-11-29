@@ -692,6 +692,10 @@ int Application::run(int argc, char **argv) {
   Uint64 toastUntil = 0;
   std::string toastMessage;
   Uint64 lastAxisMove = 0;
+  // A stick that is held still stops sending axis events, so the menus step it
+  // again from the frame loop; these carry the held direction and its next step.
+  Uint64 nextHeldMove = 0;
+  int heldMoveDirection = 0;
 #if defined(MRG_PLATFORM_TRIMUI)
   // The panel is the only input the handheld ships with, so the first screen
   // has to advertise its buttons before the player has touched anything.
@@ -1915,6 +1919,50 @@ int Application::run(int argc, char **argv) {
   bool menuDrawn = false;
   std::uint64_t menuCoverRevision = 0;
   bool menuToastActive = false;
+
+  // How long a tilt has to be held before the selection steps again, and how
+  // often it steps after that. The tilt itself already stepped once, through
+  // the button or axis event it produced.
+  constexpr Uint64 kHeldMoveDelayMs = 320;
+  constexpr Uint64 kHeldMoveRepeatMs = 150;
+
+  // Where the left stick points right now. Axis events stop arriving the moment
+  // its value settles, so a held stick can only be seen by asking for it.
+  auto menuStickDirection = [&]() -> int {
+#if defined(MRG_PLATFORM_TRIMUI)
+    if (brickJoystick != nullptr) {
+      const Sint16 value = SDL_JoystickGetAxis(brickJoystick, 0);
+      if (value <= -22000)
+        return -1;
+      if (value >= 22000)
+        return 1;
+      return 0;
+    }
+#endif
+    if (controller != nullptr) {
+      const Sint16 value = SDL_GameControllerGetAxis(
+          controller, SDL_CONTROLLER_AXIS_LEFTX);
+      if (value <= -settings.input.analogDeadZone)
+        return -1;
+      if (value >= settings.input.analogDeadZone)
+        return 1;
+    }
+    return 0;
+  };
+
+  // The same step the axis event takes when the stick first moves.
+  auto stepMenuFromStick = [&](int direction) {
+    if (screen == Screen::Home)
+      ui::moveSelection(selectedGame, direction,
+                        ui::homeSlotCount(gameLibrary));
+    else if (screen == Screen::Settings)
+      applySetting(direction);
+    else if (screen == Screen::Management &&
+             managementDialog != ui::ManagementDialog::Menu &&
+             managementDialog != ui::ManagementDialog::Info)
+      confirmationChoice = direction > 0 ? 1 : 0;
+  };
+
   while (running) {
     bool menuDirty = false;
     if (coreInstallDone.exchange(false)) {
@@ -2884,17 +2932,11 @@ int Application::run(int argc, char **argv) {
                                     ? -1
                                     : (event.caxis.value > 22000 ? 1 : 0);
           if (direction != 0 && event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
-            if (screen == Screen::Home) {
-              ui::moveSelection(selectedGame, direction,
-                                ui::homeSlotCount(gameLibrary));
-            } else if (screen == Screen::Settings) {
-              applySetting(direction);
-            } else if (screen == Screen::Management &&
-                       managementDialog != ui::ManagementDialog::Menu &&
-                       managementDialog != ui::ManagementDialog::Info) {
-              confirmationChoice = direction > 0 ? 1 : 0;
-            }
+            stepMenuFromStick(direction);
             lastAxisMove = SDL_GetTicks64();
+            // The frame loop keeps stepping while the stick stays tilted.
+            heldMoveDirection = direction;
+            nextHeldMove = lastAxisMove + kHeldMoveDelayMs;
           } else if (direction != 0 &&
                      event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
             if (screen == Screen::Settings) {
@@ -2913,6 +2955,26 @@ int Application::run(int argc, char **argv) {
       default:
         break;
       }
+    }
+
+    // Everything the tilt produced has been handled above; a stick that is still
+    // held keeps stepping the menu here, because no further axis event arrives.
+    if (screen == Screen::Home || screen == Screen::Settings ||
+        screen == Screen::Management) {
+      const int stick = menuStickDirection();
+      const Uint64 now = SDL_GetTicks64();
+      if (stick == 0) {
+        heldMoveDirection = 0;
+      } else if (stick != heldMoveDirection) {
+        heldMoveDirection = stick;
+        nextHeldMove = now + kHeldMoveDelayMs;
+      } else if (now >= nextHeldMove) {
+        stepMenuFromStick(stick);
+        nextHeldMove = now + kHeldMoveRepeatMs;
+        menuDirty = true;
+      }
+    } else {
+      heldMoveDirection = 0;
     }
 
     const config::InputPrompts prompts = currentPrompts();

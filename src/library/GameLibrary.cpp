@@ -26,6 +26,10 @@ constexpr std::size_t kPlaceholderCount = 10;
 // file is still the first thing a reader sees, not because the columns are old.
 constexpr const char *kMetadataHeader = "MRG_LIBRARY_METADATA_V1";
 constexpr std::size_t kMetadataFieldCount = 11;
+// Two more columns than the first layout: the size and mtime the file had the
+// last time it passed validation. A file with only the original eleven columns
+// still loads, it just has to be checked once more before it is written back.
+constexpr std::size_t kMetadataFieldCountStamped = 13;
 
 std::string lowerAscii(std::string value) {
   std::transform(
@@ -78,6 +82,26 @@ std::string absolutePath(const fs::path &path) {
   std::error_code ec;
   const fs::path absolute = fs::absolute(path, ec);
   return paths::toUtf8(ec ? path : absolute);
+}
+
+// Size and modification time, the pair that says "this is still the file that
+// was checked". Reading them costs two stats; re-checking the bytes instead
+// means opening the archive and inflating the ROM inside it, which is the whole
+// reason a start used to take seconds.
+bool fileStamp(const std::string &path, std::uint64_t &size,
+               std::int64_t &mtime) {
+  std::error_code ec;
+  const fs::path file = paths::fromUtf8(path);
+  const std::uintmax_t bytes = fs::file_size(file, ec);
+  if (ec)
+    return false;
+  ec.clear();
+  const fs::file_time_type written = fs::last_write_time(file, ec);
+  if (ec)
+    return false;
+  size = static_cast<std::uint64_t>(bytes);
+  mtime = static_cast<std::int64_t>(written.time_since_epoch().count());
+  return true;
 }
 
 // True when path sits inside directory, resolving the two the same way so a
@@ -290,6 +314,14 @@ ImportStatus GameLibrary::importGame(const std::string &sourcePath) {
   }
   if (!known)
     metadata.path = path;
+  // The bytes just passed validation, so record the stamp that proves it before
+  // the refresh below reads the entry back.
+  std::uint64_t importedSize = 0;
+  std::int64_t importedMtime = 0;
+  if (fileStamp(path, importedSize, importedMtime)) {
+    metadata.validatedSize = importedSize;
+    metadata.validatedMtime = importedMtime;
+  }
   if (!saveMetadata() || !refresh())
     return ImportStatus::Failed;
   lastImportedIndex_ = indexOfPath(path);
@@ -450,7 +482,8 @@ bool GameLibrary::loadMetadata() {
     if (line.empty())
       continue;
     const std::vector<std::string> fields = splitMetadataLine(line);
-    if (fields.size() != kMetadataFieldCount)
+    if (fields.size() != kMetadataFieldCount &&
+        fields.size() != kMetadataFieldCountStamped)
       continue;
     try {
       const int platformValue = std::stoi(fields[0]);
@@ -469,6 +502,10 @@ bool GameLibrary::loadMetadata() {
         continue;
       if (!decodeField(fields[10], metadata.customTitle))
         continue;
+      if (fields.size() == kMetadataFieldCountStamped) {
+        metadata.validatedSize = std::stoull(fields[11]);
+        metadata.validatedMtime = std::stoll(fields[12]);
+      }
       metadata_[metadataKey(fields[1], platform)] = std::move(metadata);
     } catch (...) {
       continue;
@@ -505,7 +542,9 @@ bool GameLibrary::saveMetadata() {
              << static_cast<int>(metadata.video.aspect) << '	'
              << (metadata.video.integerScale ? 1 : 0) << '	'
              << metadata.video.overscan << '	' << encodeField(metadata.path)
-             << '	' << encodeField(metadata.customTitle) << '\n';
+             << '	' << encodeField(metadata.customTitle) << '	'
+             << metadata.validatedSize << '	' << metadata.validatedMtime
+             << '\n';
     }
     if (!output) {
       error_ = "Cannot finish game library metadata";
@@ -536,6 +575,9 @@ bool GameLibrary::refresh() {
   // the player points the launcher at the game again.
   std::error_code ec;
   bool adopted = false;
+  // Set when a check ran, so the new stamps reach the file before the next
+  // start; without this every start would pay for the same checks again.
+  bool restamped = false;
   for (auto &item : metadata_) {
     const std::size_t separator = item.first.find(':');
     if (separator == std::string::npos)
@@ -566,15 +608,31 @@ bool GameLibrary::refresh() {
       adopted = true;
     }
     std::string validationError;
-    if (!game::validateGameFile(platform, details.path, validationError))
-      continue;
+    // Checking a zip has to open it, and opening it decompresses the ROM inside:
+    // seconds of work per start once a library is full of them. The size and
+    // mtime recorded by the last successful check are enough to know the file is
+    // the one that already passed, so an unchanged game is not read again.
+    std::uint64_t size = 0;
+    std::int64_t mtime = 0;
+    const bool stamped = fileStamp(details.path, size, mtime);
+    const bool unchanged = stamped && details.validatedSize == size &&
+                           details.validatedMtime == mtime &&
+                           details.validatedSize != 0;
+    if (!unchanged) {
+      if (!stamped ||
+          !game::validateGameFile(platform, details.path, validationError))
+        continue;
+      details.validatedSize = size;
+      details.validatedMtime = mtime;
+      restamped = true;
+    }
     const std::string title = details.customTitle.empty()
                                   ? displayTitle(paths::fromUtf8(details.path))
                                   : details.customTitle;
     entries_.push_back({id, title, details.path, platform, details.favorite,
                         details.playSeconds, details.lastPlayed});
   }
-  if (adopted)
+  if (adopted || restamped)
     (void)saveMetadata();
   std::sort(entries_.begin(), entries_.end(),
             [](const GameEntry &left, const GameEntry &right) {
