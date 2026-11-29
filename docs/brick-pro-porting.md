@@ -24,7 +24,7 @@ TrimUI 的系统界面是 rootfs 里的 `/usr/trimui/bin/MainUI`（**不是 pak*
 | 不 `killall` 任何系统守护进程 | `trimui_inputd`/`keymon`/`MtpDaemon`/`wpa_supplicant` 都在为系统服务，杀掉会连累主界面 |
 | 不动 CPU governor / tinymix / rfkill / LED / USB 模式 | 这些是系统设置，改了用户回到主界面会发现机器"变了个样" |
 | 退出码 0 即回 MainUI | 不需要 `exec shutdown`，电源管理完全交给系统 |
-| 数据写 `/mnt/SDCARD/.userdata/mrg/` | 覆盖 pak 升级不会丢存档；也符合本机 `.userdata/<platform>/` 的惯例 |
+| 数据写 `/mnt/SDCARD/.userdata/mrgplayer/` | 覆盖 pak 升级不会丢存档；也符合本机 `.userdata/<platform>/` 的惯例 |
 
 代价（已接受）：主界面和 MRG 各有一套游戏入口，用户从"应用"页点进我们。将来若要做"开机即 MRG"，在 `.tmp_update/tg5040.sh` 里包一层 exec 即可，但那时必须接手关机/休眠（`exec shutdown`）、并与 MinUI 的钩子互斥——那是固件项目的工作量，不在本次范围。
 
@@ -181,7 +181,7 @@ MinUI 的 tg5040 平台层是设备输入的唯一权威参考（`workspace/tg50
 
 ## 5. 数据、ROM 与核心目录
 
-- 数据目录：桌面用 `SDL_GetPrefPath`（`src/config/AppPaths.cpp` 的 `preferenceRoot`），设备上 `launch.sh` 设 `MRG_DATA_DIR=/mnt/SDCARD/.userdata/mrg`，`dataRoot()` 优先读它（已实现）。放 SD 卡而不是 pak 内：覆盖 pak 升级不丢存档；卸载时用户可留档。
+- 数据目录：桌面用 `SDL_GetPrefPath`（`src/config/AppPaths.cpp` 的 `preferenceRoot`），设备上 `launch.sh` 设 `MRG_DATA_DIR=/mnt/SDCARD/.userdata/mrgplayer`，`dataRoot()` 优先读它（已实现）。放 SD 卡而不是 pak 内：覆盖 pak 升级不丢存档；卸载时用户可留档。
 - 字体：`assemble-pak.cmake` 把 `assets/` 拷成 `res/`，所以字体在 `res/fonts/`；启动器依次尝试 `assets/fonts/`、`res/fonts/`、`../share/mrg-player/fonts/`（已实现），`DejaVuSans.ttf` 必须与中文全量字体同目录。
 - ROM 导入：桌面是 `zenity`（`src/platform/RomFilePicker.cpp`）+ 窗口拖拽，设备两者皆无。**已实现**的做法：`MRG_ROM_DIRS`（`launch.sh` 设成 `$progdir/roms:$SDCARD/Roms`）指定扫描目录；首次启动库为空时自动扫描导入（`src/library/RomScanner.cpp`），此后 Home 的"导入游戏"在文件对话框不可用时改为重扫这些目录并 toast 结果。目录浏览器页面仍是可选增强，不是前提。
 - 核心目录：`src/runtime/libretro/CoreDiscovery.cpp:70` 已支持 `MRG_CORES_DIR` 覆盖 → pak 内 `cores/` 直接生效，无需改核心发现逻辑。
@@ -284,7 +284,9 @@ export LD_LIBRARY_PATH=$LD_LIBRARY_PATH:$progdir
 export MRG_CORES_DIR=$progdir/cores
 
 # 用户数据：存档/缩略图/配置，与 pak 分离，升级不丢
-export MRG_DATA_DIR=$SDCARD/.userdata/mrg
+# 旧目录只在一版里指定，首次启动会整体并入新目录
+export MRG_DATA_DIR=$SDCARD/.userdata/mrgplayer
+export MRG_LEGACY_DATA_DIR=$SDCARD/.userdata/mrg
 mkdir -p "$MRG_DATA_DIR"
 
 # 游戏来源：pak 自带的 roms/ 加上卡上的 Roms/，首次启动自动导入
@@ -404,19 +406,19 @@ make -f Makefile.libretro platform=unix \
 1. 用读卡器把 SD 卡挂到电脑上（或设备进 USB 存储模式）；
 2. 把整个 `MRG.pak` 目录拷到 `/SDCARD/Apps/`，路径必须正好是 `/SDCARD/Apps/MRG.pak/config.json`——**不要多套一层 `MRG/MRG.pak`**；
 3. 弹出 SD 卡、插回设备、开机，在"应用"页出现 **MRG Player** 图标；
-4. 点开即运行。首次启动会创建 `/mnt/SDCARD/.userdata/mrg/`（配置、存档、截图都在这）。
+4. 点开即运行。首次启动会创建 `/mnt/SDCARD/.userdata/mrgplayer/`（配置、存档、截图都在这）。
 
 没有权限位问题：SD 卡是 FAT32/exFAT，所有文件天然可执行，`chmod +x` 只对 Linux 原生分区有意义（做开发机 rsync 时才需要）。
 
 ### 11.2 升级
 
-- 关掉 MRG → 用新的 `MRG.pak` **整个覆盖**旧的（设置/存档在 `.userdata/mrg/`，不受影响）→ 开机运行。
+- 关掉 MRG → 用新的 `MRG.pak` **整个覆盖**旧的（设置/存档在 `.userdata/mrgplayer/`，不受影响）→ 开机运行。
 - 版本号写在 `config.json` 的 `description` 与程序内的 about 页；建议同时在 pak 根放 `VERSION` 文件，方便用户肉眼确认。
 
 ### 11.3 卸载
 
 - 删 `/SDCARD/Apps/MRG.pak/` 即卸载；
-- 想连存档一起清就再删 `/mnt/SDCARD/.userdata/mrg/`；只删 pak 则重新装回来仍能续档。
+- 想连存档一起清就再删 `/mnt/SDCARD/.userdata/mrgplayer/`；只删 pak 则重新装回来仍能续档。
 
 ### 11.4 开发期迭代（比拔卡快）
 
@@ -429,7 +431,7 @@ rsync -av --delete build-brick/pak/ root@192.168.1.50:/mnt/SDCARD/Apps/MRG.pak/
 /mnt/SDCARD/Apps/MRG.pak/launch.sh
 ```
 
-日志走 `stderr`，直接看 SSH 终端输出；建议加 `--log` 参数把 `SDL_Log` 也写到 `.userdata/mrg/log.txt`，真机崩溃后能取回。
+日志走 `stderr`，直接看 SSH 终端输出；建议加 `--log` 参数把 `SDL_Log` 也写到 `.userdata/mrgplayer/log.txt`，真机崩溃后能取回。
 
 ### 11.5 发布前先让用户体验什么
 
@@ -448,7 +450,7 @@ rsync -av --delete build-brick/pak/ root@192.168.1.50:/mnt/SDCARD/Apps/MRG.pak/
 | **Linux x86_64** | CMake + 自带 SDL2 静态子模块（现状） | 无外部依赖（静态 SDL2/SDL2_ttf，ALSA/Pulse 运行时二选一） | `mrg-player-<ver>-linux-x86_64.tar.gz`，内含 `bin/` + `share/mrg-player/`；进阶再出 `.AppImage` | `$XDG_DATA_HOME/MRG/MRGPlayer`（`SDL_GetPrefPath`，现状） |
 | **Windows x64** | CMake + MSVC 2019/2022（或 MinGW-w64 交叉） | 静态 SDL2；`winhttp` 走系统 | `mrg-player-<ver>-windows-x64.zip`（可执行 + DLL + 资源目录） | `%APPDATA%\MRG\MRGPlayer`（`SDL_GetPrefPath`，现状） |
 | **macOS** | CMake + Xcode 工具链，universal2（arm64 + x86_64） | 静态 SDL2；CoreAudio/Metal 走系统 | `mrg-player-<ver>-macos-arm64.zip`（`ditto` 保留 bundle 元数据）；要分发给外部用户再加 ad-hoc 签名 + 公证，否则 Gatekeeper 拦 | `~/Library/Application Support/MRG/MRGPlayer`（`SDL_GetPrefPath`，现状） |
-| **TrimUI Brick Pro** | Arm GNU 8.3 交叉 + SDK sysroot（§2.1），`-DMRG_PLATFORM=brick` | **系统自带** SDL2 2.0.26 / SDL2_ttf 2.0.10；静态 libstdc++/libgcc | `mrg-player-<ver>-trimui-brick.zip`（内含 `MRG.pak/`，§11） | `/mnt/SDCARD/.userdata/mrg`（`MRG_DATA_DIR`） |
+| **TrimUI Brick Pro** | Arm GNU 8.3 交叉 + SDK sysroot（§2.1），`-DMRG_PLATFORM=brick` | **系统自带** SDL2 2.0.26 / SDL2_ttf 2.0.10；静态 libstdc++/libgcc | `mrg-player-<ver>-trimui-brick.zip`（内含 `MRG.pak/`，§11） | `/mnt/SDCARD/.userdata/mrgplayer`（`MRG_DATA_DIR`） |
 
 共同点：核心（`.so`）与 ROM 都跟着产物走，`MRG_CORES_DIR` 指向包内 `cores/`，四平台用同一套核心发现逻辑（`CoreDiscovery.cpp:70` 已支持该变量）。
 
