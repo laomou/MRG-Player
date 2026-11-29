@@ -891,8 +891,6 @@ std::vector<Hint> settingsFooterHints(int category, int row,
     // and the check looked like a button that did nothing.
     footer.push_back({i18n::tr(i18n::TextId::CheckForUpdates, language),
                       prompts.confirm, true});
-    // About only reports: BACK is the whole page, and "A CHANGE" promised an
-    // edit that does not exist.
   } else {
     footer.push_back(
         {i18n::tr(i18n::TextId::ChangeControl, language), prompts.confirm, true});
