@@ -483,6 +483,10 @@ void drawHome(SDL_Renderer *renderer, int selectedGame, Uint64 toastUntil, std::
                    focusOpacity, accent, language);
       continue;
     }
+    // The More tile ends the shelf: a slot after it would read as a game that
+    // failed to load instead of as empty page shape.
+    if (moreSlot >= 0 && index > moreSlot)
+      break;
     const library::GameEntry *entry =
         index >= 0 && index < static_cast<int>(gameLibrary.entries().size())
             ? &gameLibrary.entries()[static_cast<std::size_t>(index)]
