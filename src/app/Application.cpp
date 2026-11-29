@@ -613,8 +613,6 @@ int Application::run(int argc, char **argv) {
   bool smokePauseControls = false;
 #endif
   int stateSlot = 0;
-  bool pauseConfirmingPower = false;
-  int pausePowerChoice = 0;
   // The display panel takes over the pause card; its values are previewed on
   // the running game and only written to the library when it is enabled.
   bool pauseVideoPanel = false;
@@ -1188,8 +1186,6 @@ int Application::run(int argc, char **argv) {
     pauseControlHelp = false;
     controlHelpPage = 0;
     pauseAction = 0;
-    pauseConfirmingPower = false;
-    pausePowerChoice = 0;
     pauseVideoPanel = false;
     pauseVideoRow = 0;
     pauseCoreOptionsPanel = false;
@@ -1552,15 +1548,10 @@ int Application::run(int argc, char **argv) {
       return;
     }
     if (pauseAction == 4) {
-      pauseConfirmingPower = true;
-      pausePowerChoice = 0;
-      return;
-    }
-    if (pauseAction == 5) {
       openPauseVideoPanel();
       return;
     }
-    if (pauseAction == 6) {
+    if (pauseAction == 5) {
       openPauseCoreOptionsPanel();
       return;
     }
@@ -1590,21 +1581,6 @@ int Application::run(int argc, char **argv) {
                      stateError.c_str());
       showPauseFeedback(i18n::TextId::StateFailed);
     }
-  };
-  auto confirmPausePower = [&] {
-    const bool confirmed = pausePowerChoice == 1;
-    pauseConfirmingPower = false;
-    if (!activeRuntime || !confirmed)
-      return;
-    activeRuntime->powerCycle();
-    if (!activeRuntime->error().empty()) {
-      std::fprintf(stderr, "Power cycle failed: %s\n",
-                   std::string(activeRuntime->error()).c_str());
-      leaveGame();
-      showToast(i18n::TextId::StateFailed);
-      return;
-    }
-    resumeGame();
   };
   auto selectedEntryAvailable = [&] {
     return selectedGame >= 0 &&
@@ -1688,14 +1664,11 @@ int Application::run(int argc, char **argv) {
   };
   auto executeManagementAction = [&] {
     switch (managementAction) {
-    case 0:
-      (void)startSelected();
-      break;
-    case 4:
+    case 2:
       confirmationChoice = 0;
       managementDialog = ui::ManagementDialog::ConfirmRemoveRom;
       break;
-    case 5:
+    case 3:
       if (!saveDataPresent) {
         showToast(i18n::TextId::NoSaveData);
       } else {
@@ -1703,7 +1676,7 @@ int Application::run(int argc, char **argv) {
         managementDialog = ui::ManagementDialog::ConfirmDeleteSave;
       }
       break;
-    case 1: {
+    case 0: {
       if (!selectedEntryAvailable())
         break;
       const library::GameEntry entry =
@@ -1723,7 +1696,7 @@ int Application::run(int argc, char **argv) {
                                : i18n::TextId::Favorite);
       break;
     }
-    case 2:
+    case 1:
       managementDialog = ui::ManagementDialog::Info;
       break;
     default:
@@ -2301,42 +2274,6 @@ int Application::run(int argc, char **argv) {
 #endif
         } else if (activeRuntime) {
           activeRuntime->handleEvent(event);
-        }
-        continue;
-      }
-
-      if (screen == Screen::Pause && pauseConfirmingPower) {
-        if (event.type == SDL_KEYDOWN && event.key.repeat == 0) {
-          const SDL_Keycode key = event.key.keysym.sym;
-          if (key == SDLK_ESCAPE || key == SDLK_b)
-            pauseConfirmingPower = false;
-          else if (key == SDLK_LEFT || key == SDLK_RIGHT ||
-                   key == SDLK_UP || key == SDLK_DOWN)
-            pausePowerChoice = 1 - pausePowerChoice;
-          else if (key == SDLK_RETURN || key == SDLK_SPACE)
-            confirmPausePower();
-        } else if (event.type == SDL_CONTROLLERBUTTONDOWN) {
-          const Uint8 button = event.cbutton.button;
-          if (button == SDL_CONTROLLER_BUTTON_B ||
-              button == SDL_CONTROLLER_BUTTON_BACK)
-            pauseConfirmingPower = false;
-          else if (button == SDL_CONTROLLER_BUTTON_DPAD_LEFT ||
-                   button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT ||
-                   button == SDL_CONTROLLER_BUTTON_DPAD_UP ||
-                   button == SDL_CONTROLLER_BUTTON_DPAD_DOWN)
-            pausePowerChoice = 1 - pausePowerChoice;
-          else if (button == SDL_CONTROLLER_BUTTON_A)
-            confirmPausePower();
-        } else if (event.type == SDL_MOUSEBUTTONDOWN &&
-                   event.button.button == SDL_BUTTON_LEFT) {
-          float x = 0.0f;
-          float y = 0.0f;
-          ui::windowToCanvas(event.button.x, event.button.y, x, y);
-          const int choice = ui::powerCycleChoiceAt(x, y);
-          if (choice >= 0) {
-            pausePowerChoice = choice;
-            confirmPausePower();
-          }
         }
         continue;
       }
@@ -3127,13 +3064,11 @@ int Application::run(int argc, char **argv) {
           ui::drawPauseVideoPanel(renderer, pauseVideoRow, pauseVideo,
                                   currentLanguage(), accent);
         } else {
-          ui::drawPauseMenu(renderer, activeGameTitle, pauseAction, stateSlot,
-                            stateSlots, pauseFeedback, pauseFeedbackUntil,
-                            currentLanguage(), prompts, accent);
+          ui::drawPauseMenu(renderer, activeGameTitle, options.directGame,
+                            pauseAction, stateSlot, stateSlots, pauseFeedback,
+                            pauseFeedbackUntil, currentLanguage(), prompts,
+                            accent);
         }
-        if (pauseConfirmingPower)
-          ui::drawPowerCycleConfirm(renderer, pausePowerChoice,
-                                    currentLanguage(), accent);
       }
     } else if (screen == Screen::Home) {
       ui::drawHome(renderer, selectedGame, toastUntil, toastMessage,
@@ -3299,7 +3234,7 @@ int Application::run(int argc, char **argv) {
         smokePauseCard = true;
         // The display panel lives behind the pause card, so the same run
         // proves both screens render.
-        pauseAction = 5;
+        pauseAction = 4;
         executePauseAction();
       } else if (smokePauseCard && pauseVideoPanel) {
         captureFrame(renderer, "pause-display-screenshot.bmp");
@@ -3307,7 +3242,7 @@ int Application::run(int argc, char **argv) {
         // The options panel sits behind the same action, so the run proves
         // both cards render.
         pauseVideoPanel = false;
-        pauseAction = 6;
+        pauseAction = 5;
         executePauseAction();
       } else if (smokePauseVideo && pauseCoreOptionsPanel) {
         captureFrame(renderer, "pause-options-screenshot.bmp");

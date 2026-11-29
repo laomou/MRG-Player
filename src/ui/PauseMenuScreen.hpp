@@ -12,9 +12,9 @@
 
 namespace launcher::ui {
 
-inline constexpr int kPauseActionCount = 9;
-inline constexpr int kPauseControlHelpAction = 7;
-inline constexpr int kPauseReturnHomeAction = 8;
+inline constexpr int kPauseActionCount = 8;
+inline constexpr int kPauseControlHelpAction = 6;
+inline constexpr int kPauseReturnHomeAction = 7;
 inline constexpr int kStateSlotCount = 3;
 
 // What the pause menu shows for one save-state slot. The thumbnail texture is
@@ -27,7 +27,7 @@ struct StateSlotView {
 };
 
 void drawPauseMenu(SDL_Renderer *renderer, std::string_view gameTitle,
-                   int selectedAction, int stateSlot,
+                   bool directGame, int selectedAction, int stateSlot,
                    const std::array<StateSlotView, kStateSlotCount> &slots,
                    std::string_view feedback, Uint64 feedbackUntil,
                    i18n::Language language,
@@ -60,11 +60,5 @@ void drawPauseCoreOptionsPanel(SDL_Renderer *renderer, int cursor, int scroll,
                                const runtime::CoreOptionList &options,
                                i18n::Language language, SDL_Color accent);
 int pauseCoreOptionAt(float x, float y, int scroll);
-
-// Power cycling wipes unsaved progress, so it asks first. Choice 0 cancels
-// (the default) and choice 1 confirms.
-void drawPowerCycleConfirm(SDL_Renderer *renderer, int choice,
-                           i18n::Language language, SDL_Color accent);
-int powerCycleChoiceAt(float x, float y);
 
 } // namespace launcher::ui

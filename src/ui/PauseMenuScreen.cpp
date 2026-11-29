@@ -8,6 +8,7 @@
 #include "i18n/CoreOptionText.hpp"
 #include "i18n/Localization.hpp"
 #include "ui/Primitives.hpp"
+#include "ui/Row.hpp"
 
 namespace launcher::ui {
 namespace {
@@ -23,7 +24,6 @@ struct PauseLayout {
   LinearLayout videoRows;
   LinearLayout optionRows;
   LinearLayout slots;
-  ConfirmLayout power;
   Rect thumbnail;
   Rect toast;
 };
@@ -32,11 +32,11 @@ const PauseLayout &pauseLayout() {
   static const PauseLayout layout = [] {
     constexpr float kMargin = 57.0f;
     constexpr float kPanelWidth = 442.0f;
-    // The card is exactly as tall as its nine rows: it floats in the middle of
-    // the canvas instead of running the full height with a key legend under the
-    // last row.
+    // The card is exactly as tall as its eight rows: it floats in the middle
+    // of the canvas instead of running the full height with a key legend under
+    // the last row.
     constexpr float kTopInset = 30.0f;
-    constexpr float kBottomInset = 24.0f;
+    constexpr float kBottomInset = 19.0f;
     constexpr float kHeaderHeight = 91.0f;
     constexpr float kGap = 13.0f;
     constexpr float kRowsTop = 130.0f;
@@ -58,17 +58,13 @@ const PauseLayout &pauseLayout() {
     out.panel = panel;
     out.slots = equalColumns({content.x, content.y + 34, content.w, 46},
                              kStateSlotCount, 10);
-    // Nine rows fit without touching the footer, even on the shorter desktop.
+    // Eight rows fit without touching the footer, even on the shorter desktop.
     out.actions = {{content.x, content.y + 130, content.w, 32},
                    kPauseActionCount, 2};
     out.videoRows = {{content.x, content.y + 53, content.w, 56},
                      kPauseVideoRowCount, 8};
     out.optionRows = {{content.x, content.y + 53, content.w, 40},
                       kPauseCoreOptionRows, 5};
-    // Sits a little below the optical centre, exactly as the fixed box did.
-    out.power =
-        confirmLayout({(width - 544) / 2, height / 2 - 104, 544, 224}, 136, 38,
-                      19, 16);
     // The card floats over the dimmed picture in the gutter left of the drawer.
     out.thumbnail = {std::max(24.0f, bounds.x - 240), 221, 214, 248};
     // The toast centres on that same gutter instead of running under the panel.
@@ -100,7 +96,8 @@ void drawSidebar(SDL_Renderer *renderer, const PauseLayout &layout,
 } // namespace
 
 void drawPauseMenu(
-    SDL_Renderer *renderer, std::string_view gameTitle, int selectedAction,
+    SDL_Renderer *renderer, std::string_view gameTitle, bool directGame,
+    int selectedAction,
     int stateSlot,
     const std::array<StateSlotView, kStateSlotCount> &slots,
     std::string_view feedback, Uint64 feedbackUntil, i18n::Language language,
@@ -167,29 +164,28 @@ void drawPauseMenu(
            accent);
     }
   }
-  const std::array<TextId, kPauseActionCount> labels{
-      TextId::ResumeGame,   TextId::SaveState,    TextId::LoadState,
-      TextId::ConsoleReset, TextId::PowerCycle,   TextId::Display,
-      TextId::CoreOptions,  TextId::ControlHelp,  TextId::ReturnHome};
+  std::array<TextId, kPauseActionCount> labels{
+      TextId::ResumeGame,  TextId::SaveState,   TextId::LoadState,
+      TextId::ConsoleReset, TextId::Display,    TextId::CoreOptions,
+      TextId::ControlHelp, TextId::ReturnToLibrary};
+  if (directGame)
+    labels.back() = TextId::Quit;
   // No key glyphs here. Nothing in this menu is a keyboard shortcut -- every
   // row is picked with the d-pad and confirmed -- and the handheld build has no
   // keyboard at all, so the circle letters only promised keys that are not
   // there. The footer keeps the two prompts that do exist on the device.
   for (int action = 0; action < kPauseActionCount; ++action) {
-    const Rect bounds = layout.actions.item(action);
-    const bool selected = action == selectedAction;
-    drawFocusablePlate(renderer, bounds.x, bounds.y, bounds.w, bounds.h, 16,
-                       selected ? accent : SDL_Color{255, 255, 255, 16},
-                       selected);
-    text(renderer, static_cast<int>(panel.content.x + 20),
-         textCenteredY(tr(labels[action], language),
-                       static_cast<int>(bounds.centerY()), 2),
-         tr(labels[action], language), 2,
-         selected ? SDL_Color{24, 24, 39, 255} : SDL_Color{255, 255, 255, 255});
+    ActionRowStyle style;
+    style.selected = action == selectedAction;
+    style.radius = 16.0f;
+    style.textInset = 20.0f;
+    style.idlePlate = {255, 255, 255, 16};
+    drawActionRow(renderer, layout.actions.item(action),
+                  tr(labels[action], language), {}, accent, style);
   }
 
-  // No key legend under the list: CONTINUE and RETURN HOME are rows of their
-  // own, so a strip naming the same two keys would repeat them.
+  // No key legend under the list: CONTINUE and the leave action are rows of
+  // their own, so a strip naming the same two keys would repeat them.
 
   if (SDL_GetTicks64() < feedbackUntil && !feedback.empty()) {
     const Rect &toast = layout.toast;
@@ -202,22 +198,6 @@ void drawPauseMenu(
 
 int pauseSlotAt(float x, float y) {
   return pauseLayout().slots.hit(x, y);
-}
-
-void drawPowerCycleConfirm(SDL_Renderer *renderer, int choice,
-                           i18n::Language language, SDL_Color accent) {
-  const ConfirmLayout &power = pauseLayout().power;
-  drawConfirmFrame(renderer, power, tr(TextId::PowerCycleTitle, language),
-                   tr(TextId::PowerCycleBody, language), accent, 150);
-  drawChoiceButtons(renderer, power.buttons,
-                    {tr(TextId::Cancel, language),
-                     tr(TextId::PowerCycle, language)}, choice, accent);
-  // Cancel on the left, confirm on the right, no keys underneath: the buttons
-  // carry the words, so a legend would only repeat them.
-}
-
-int powerCycleChoiceAt(float x, float y) {
-  return pauseLayout().power.buttons.hit(x, y);
 }
 
 int pauseVideoRowAt(float x, float y) {

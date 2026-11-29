@@ -134,6 +134,7 @@ enum class TextId {
   ConsoleReset,
   PowerCycle,
   ReturnHome,
+  ReturnToLibrary,
   StateSlot,
   StateEmpty,
   StateAvailable,
@@ -236,6 +237,7 @@ enum class TextId {
   // Shown once when a cover download could not reach the host: the launcher
   // keeps working offline, it just stops asking.
   CoversOffline,
+  Delete,
   Count
 };
 

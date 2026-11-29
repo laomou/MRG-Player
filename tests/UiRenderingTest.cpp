@@ -1,3 +1,4 @@
+#include "ui/Dialog.hpp"
 #include "ui/GameManagementScreen.hpp"
 #include "ui/HomeScreen.hpp"
 #include "ui/PauseMenuScreen.hpp"
@@ -49,12 +50,12 @@ int main(int argc, char **argv) {
   check(panel.content.y == panel.header.bottom() + 4 &&
             panel.content.bottom() + 4 == panel.footer.y,
         "Panel reserves non-overlapping header content and footer regions");
-  for (const auto dialog : {confirmLayout({420, 300, 760, 290}, 152, 100, 120, 20),
-                            confirmLayout({460, 300, 680, 320}, 170, 48, 24, 20)}) {
-    check(dialog.buttons.item(0).bottom() + 6 < dialog.footer.y &&
-              dialog.buttons.item(1).right() < dialog.bounds.right(),
-          "Confirmation focus rings and footers must not overlap");
-  }
+  const auto dialog = dialogLayout();
+  check(dialog.buttons.item(0).bottom() + 6 < dialog.bounds.bottom() &&
+            dialog.buttons.item(1).right() < dialog.bounds.right() &&
+            dialog.title.bottom() < dialog.body.y &&
+            dialog.body.bottom() < dialog.buttons.item(0).y,
+        "Dialog title, body and buttons must not overlap");
   check(argc == 2, "Font path required");
   check(SDL_Init(SDL_INIT_VIDEO) == 0, SDL_GetError());
   check(initializeTextRenderer(argv[1]), "Font initialization failed");
@@ -144,35 +145,35 @@ int main(int argc, char **argv) {
     return 0;
   }
   for (int slot = 0; slot < kStateSlotCount; ++slot) {
-    check(pauseSlotAt(810 + slot * 131.333f + 60, 240) == slot, "Slot hit target");
-    check(pauseSlotAt(810 + slot * 131.333f + 126, 240) == -1,
+    check(pauseSlotAt(810 + slot * 131.333f + 60, 268) == slot, "Slot hit target");
+    check(pauseSlotAt(810 + slot * 131.333f + 126, 268) == -1,
           "Slot gap must not activate");
   }
-  check(pauseSlotAt(900, 210) == -1, "Outside slots");
+  check(pauseSlotAt(900, 238) == -1, "Outside slots");
   for (int action = 0; action < kPauseActionCount; ++action)
-    check(pauseActionAt(1000, 317 + action * 34 + 16) == action,
+    check(pauseActionAt(1000, 341 + action * 34 + 16) == action,
           "Pause action hit target");
-  check(kPauseActionCount == 9 && kPauseControlHelpAction == 7 &&
-            kPauseReturnHomeAction == 8,
+  check(kPauseActionCount == 8 && kPauseControlHelpAction == 6 &&
+            kPauseReturnHomeAction == 7,
         "The pause card includes controls before returning home");
   for (int row = 0; row < kPauseCoreOptionRows; ++row)
-    check(pauseCoreOptionAt(1000, 240 + row * 45 + 20, 0) == row,
+    check(pauseCoreOptionAt(1000, 284 + row * 45, 0) == row,
           "Core option row hit target");
-  check(pauseCoreOptionAt(1000, 240 + 20, 4) == 4,
+  check(pauseCoreOptionAt(1000, 284, 4) == 4,
         "Core option hit target follows the scroll offset");
   check(pauseCoreOptionAt(500, 240, 0) == -1,
         "Gameplay area must not activate core option rows");
   for (int row = 0; row < kPauseVideoRowCount; ++row)
-    check(pauseVideoRowAt(1000, 240 + row * 64 + 28) == row,
+    check(pauseVideoRowAt(1000, 292 + row * 64) == row,
           "Display row hit target");
   check(pauseVideoRowAt(500, 240) == -1,
         "Gameplay area must not activate display rows");
   check(pauseActionAt(500, 450) == -1,
         "Gameplay area must not activate actions");
   for (int row = 0; row < settingRowCount(0, true); ++row)
-    check(generalPageRowAt(1000, 301 + row * 67 + 20, true) == row,
+    check(generalPageRowAt(1000, 258 + row * 80, true) == row,
           "General row hit target");
-  check(generalPageRowAt(1000, 301 + settingRowCount(0, true) * 67, true) == -1,
+  check(generalPageRowAt(1000, 222 + settingRowCount(0, true) * 80, true) == -1,
         "General hit testing must stop after the last row");
   check(generalPageRowAt(300, 420, true) == -1,
         "The settings sidebar must not activate general rows");
@@ -181,9 +182,9 @@ int main(int argc, char **argv) {
   check(settingRowCount(0, false) == 4,
         "A pad sees four lines on the general page");
   for (int row = 0; row < settingRowCount(0, false); ++row)
-    check(generalPageRowAt(1000, 301 + row * 67 + 20, false) == row,
+    check(generalPageRowAt(1000, 258 + row * 80, false) == row,
           "General rows answer a click on their painted lines");
-  check(generalPageRowAt(1000, 301 + 4 * 67 + 20, false) == -1,
+  check(generalPageRowAt(1000, 542, false) == -1,
         "The slot the rewind line leaves behind activates nothing");
   {
     launcher::AppSettings padSettings;
@@ -198,42 +199,42 @@ int main(int argc, char **argv) {
   }
   // Every clickable control on the settings screen answers a click: the
   // category rail and the rows of each page.
-  check(settingsCategoryAt(160, 281 + 2 * 41 + 10) == 2,
+  check(settingsCategoryAt(160, 316) == 2,
         "The category rail maps a click to its entry");
   check(settingsCategoryAt(160, 650) == -1,
         "Below the rail activates nothing");
-  check(settingsCategoryAt(160, 281 + 7 * 41 + 10) == 7,
+  check(settingsCategoryAt(160, 576) == 7,
         "The last entry on the rail is about");
   check(settingsCategoryAt(500, 340) == -1,
         "The settings body must not activate categories");
-  check(settingsRowAt(1, 1000, 328 + 3 * 85 + 10, true) == 3,
+  check(settingsRowAt(1, 1000, 498, true) == 3,
         "Every display row is clickable, not just the first");
-  check(settingsRowAt(1, 1000, 328 + 3 * 85 + 80, true) == -1,
+  check(settingsRowAt(1, 1000, 542, true) == -1,
         "The gap under the last display row activates nothing");
-  check(settingsRowAt(2, 1000, 328 + 85 + 10, true) == 1,
+  check(settingsRowAt(2, 1000, 338, true) == 1,
         "Audio rows map to their own index");
   // The controller page keeps two binding columns on a 27 pixel pitch: the line
   // decides the action, the half of the track decides which of the two pads it
   // belongs to, and the dead zone closes the list under both columns.
-  check(settingsRowAt(3, 650, 298 + 4 * 27 + 10, true) == 4,
+  check(settingsRowAt(3, 650, 352, true) == 4,
         "The left binding column maps to its own action");
-  check(settingsRowAt(3, 1000, 298 + 4 * 27 + 10, true) == 11,
+  check(settingsRowAt(3, 1000, 352, true) == 11,
         "The right binding column maps to its own action");
-  check(settingsRowAt(3, 650, 298 + 10, true) == 0,
+  check(settingsRowAt(3, 650, 230, true) == 0,
         "The controller page starts with its own device rows");
-  check(settingsRowAt(3, 650, 298 + 11 * 27 + 10, true) == 18,
+  check(settingsRowAt(3, 650, 566, true) == 18,
         "The dead zone closes the controller list");
-  check(settingsRowAt(3, 650, 298 + 11 * 27 + 25, true) == -1,
+  check(settingsRowAt(3, 650, 585, true) == -1,
         "The gap under the last controller line activates nothing");
   check(settingsRowAt(4, 300, 340, true) == -1,
         "Outside the row track activates nothing");
-  check(settingsRowAt(6, 1000, 340, true) == 0, "The theme row is clickable");
-  check(settingsRowAt(7, 1000, 340, true) == 0, "The about row is clickable");
+  check(settingsRowAt(6, 1000, 258, true) == 0, "The theme row is clickable");
+  check(settingsRowAt(7, 1000, 258, true) == 0, "The about row is clickable");
   for (int category : {1, 2, 6, 7}) {
-    check(settingsRowAt(category, 1000, 327.9f, true) == -1 &&
-              settingsRowAt(category, 1000, 328, true) == 0 &&
-              settingsRowAt(category, 1000, 401.9f, true) == 0 &&
-              settingsRowAt(category, 1000, 402, true) == -1,
+    check(settingsRowAt(category, 1000, 221.9f, true) == -1 &&
+              settingsRowAt(category, 1000, 222, true) == 0 &&
+              settingsRowAt(category, 1000, 293.9f, true) == 0 &&
+              settingsRowAt(category, 1000, 294, true) == -1,
           "Settings targets must match painted row edges, not stale coordinates");
   }
   // The library page grew a second row: the folder report on top, the scan that
@@ -241,18 +242,18 @@ int main(int argc, char **argv) {
   // library pill.
   check(settingRowCount(4, true) == 2,
         "The library page offers the folder row and the scan row");
-  check(settingsRowAt(4, 1000, 328, true) == 0 &&
-            settingsRowAt(4, 1000, 401.9f, true) == 0 &&
-            settingsRowAt(4, 1000, 402, true) == -1 &&
-            settingsRowAt(4, 1000, 413, true) == 1 &&
-            settingsRowAt(4, 1000, 486.9f, true) == 1 &&
-            settingsRowAt(4, 1000, 487, true) == -1,
+  check(settingsRowAt(4, 1000, 222, true) == 0 &&
+            settingsRowAt(4, 1000, 293.9f, true) == 0 &&
+            settingsRowAt(4, 1000, 294, true) == -1 &&
+            settingsRowAt(4, 1000, 302, true) == 1 &&
+            settingsRowAt(4, 1000, 373.9f, true) == 1 &&
+            settingsRowAt(4, 1000, 374, true) == -1,
         "Both library rows are hit on their own painted span");
-  check(settingsRowAt(3, 776, 415, true) == -1 &&
-            controllerPageRowAt(776, 415) == -1 &&
-            settingsRowAt(3, 650, 323, true) == -1,
+  check(settingsRowAt(3, 800, 352, true) == -1 &&
+            controllerPageRowAt(800, 352) == -1 &&
+            settingsRowAt(3, 650, 332, true) == -1,
         "Neither the binding gutter nor fixed-row gaps activate a setting");
-  check(settingsCategoryAt(160, 321) == -1,
+  check(settingsCategoryAt(160, 340) == -1,
         "Category spacing must not activate a neighbouring row");
   // The action row that closes the settings page: the drawing pass and the hit
   // test share one layout, so a click lands on the button that was painted.
@@ -302,12 +303,9 @@ int main(int argc, char **argv) {
             quitConfirmChoiceAt(640, 426) == -1 &&
             quitConfirmChoiceAt(500, 470) == -1,
         "Quit dialog paint and hit rectangles agree, including gaps");
-  check(powerCycleChoiceAt(500, 470) == -1 &&
-            powerCycleChoiceAt(640, 360) == -1,
-        "Power-cycle footer and button gap must not confirm");
-  check(managementActionAt(1000, 490) == -1 &&
+  check(managementActionAt(1000, 369) == -1 &&
             pauseActionAt(1000, 310) == -1 &&
-            confirmationChoiceAt(640, 500) == -1,
+            confirmationChoiceAt(640, 426) == -1,
         "Overlay list and confirmation gaps do not activate controls");
   const SDL_Color teal = accentColor(0);
   check(teal.r == 86 && teal.g == 223 && teal.b == 202,
@@ -316,20 +314,18 @@ int main(int argc, char **argv) {
         "The accent index wraps instead of falling off the table");
   check(settingCategoryCount() == 8,
         "Theme sits between the cores page and about");
-  check(powerCycleChoiceAt(500, 400) == 0,
-        "Power-cycle dialog defaults to cancel");
-  check(powerCycleChoiceAt(760, 400) == 1, "Power-cycle confirmation target");
-  check(powerCycleChoiceAt(500, 260) == -1, "Dialog text must not confirm");
+  // The drawer is as tall as its four rows and centred, so on the 1280x720 test
+  // canvas the rows start at 315.5 and repeat every 58 pixels; 340 is the middle
+  // of the first one and 369 falls in the ten pixel gap above the second.
   for (int action = 0; action < kManagementActionCount; ++action)
-    check(managementActionAt(1000, 198 + action * 68 + (action >= 4 ? 14 : 0) +
-                                        27) == action,
+    check(managementActionAt(1000, 340 + action * 58) == action,
           "Management hit target must follow display order");
-  check(managementActionAt(1000, 490) == -1,
-        "Danger section separator must not activate");
+  check(managementActionAt(1000, 369) == -1,
+        "The gap between two actions must not activate anything");
   check(managementActionAt(1000, 690) == -1 && pauseActionAt(1000, 690) == -1,
         "Neither drawer keeps a strip of controls under its last row");
-  check(confirmationChoiceAt(450, 500) == 0, "Cancel target preserved");
-  check(confirmationChoiceAt(820, 500) == 1, "Confirmation target preserved");
+  check(confirmationChoiceAt(500, 426) == 0, "Cancel target preserved");
+  check(confirmationChoiceAt(780, 426) == 1, "Confirmation target preserved");
 
   // The home screen lets the direction keys walk the pills, the shelf, and the
   // footer, so every on-screen button has a hit target of its own.
@@ -341,7 +337,7 @@ int main(int argc, char **argv) {
         "Empty header space activates nothing");
   // The pills are sized from their labels, so the longest translation still
   // ends inside the right margin instead of running off the canvas.
-  check(homePillAt(1210, 65, launcher::i18n::Language::English, 4) == 1,
+  check(homePillAt(1205, 65, launcher::i18n::Language::English, 4) == 1,
         "The settings pill reaches the right margin");
   check(homePillAt(950, 65, launcher::i18n::Language::SimplifiedChinese,
                    4) == 0,
@@ -366,19 +362,21 @@ int main(int argc, char **argv) {
       launcher::config::PromptSource::keyboard()};
   // The settings screen keeps the categories and the page apart: the rail is
   // where the focus starts, the page is reached with right.
-  check(settingsCategoryAt(160, 281 + 2 * 41 + 10) == 2,
+  check(settingsCategoryAt(160, 316) == 2,
         "The category rail hit target follows the list");
-  check(settingsRowAt(1, 1000, 328 + 2 * 85 + 20, true) == 2,
+  check(settingsRowAt(1, 1000, 418, true) == 2,
         "The display page rows are all clickable");
   // The core page gives every platform its own line, and the refresh button
   // sits on the heading line instead of inside one, so both answer a hit test.
-  check(settingsRowAt(5, 1000, 317 + 2 * 45 + 20, true) == 2,
+  // The rows start at 320 and are 38 tall on a 48 pitch, so 435 is the middle of
+  // the third line and 363 falls in the ten pixel gap above it.
+  check(settingsRowAt(5, 1000, 435, true) == 2,
         "The core list maps a click to its platform");
-  check(settingsRowAt(5, 1000, 317 + 38 + 4, true) == -1,
+  check(settingsRowAt(5, 1000, 363, true) == -1,
         "The gap between core rows activates nothing");
   check(settingsRowAt(5, 1000, 240, true) == -1,
         "The core heading line is not a row");
-  check(coreRefreshAt(1120, 245) && !coreRefreshAt(1120, 317),
+  check(coreRefreshAt(1120, 225) && !coreRefreshAt(1120, 317),
         "The refresh button is its own target");
 
   // The widgets speak canvas units, but they are drawn in output pixels, so a
@@ -530,7 +528,9 @@ int main(int argc, char **argv) {
 
   // The management drawer receives the active theme colour instead of owning a
   // stale yellow accent. Sample an empty part of the selected row so text does
-  // not affect the pixel.
+  // not affect the pixel. The drawer is 407 px tall and centred, so its first
+  // row spans 315.5..365.5 on this canvas: 340 is the middle of that plate and
+  // the two-pixel focus ring starts three pixels above it, at row 313.
   SDL_Surface *managementSurface = SDL_CreateRGBSurfaceWithFormat(
       0, kCanvasWidth, kCanvasHeight, 32, SDL_PIXELFORMAT_RGBA32);
   check(managementSurface != nullptr, SDL_GetError());
@@ -553,7 +553,7 @@ int main(int argc, char **argv) {
   SDL_RenderPresent(managementRenderer);
   const auto *managementRow = reinterpret_cast<const Uint32 *>(
       static_cast<const Uint8 *>(managementSurface->pixels) +
-      220 * managementSurface->pitch);
+      340 * managementSurface->pitch);
   Uint8 managementR, managementG, managementB, managementA;
   SDL_GetRGBA(managementRow[1160], managementSurface->format, &managementR,
               &managementG, &managementB, &managementA);
@@ -562,7 +562,7 @@ int main(int argc, char **argv) {
         "The management selection follows the active theme accent");
   const auto *managementFocusRow = reinterpret_cast<const Uint32 *>(
       static_cast<const Uint8 *>(managementSurface->pixels) +
-      215 * managementSurface->pitch);
+      313 * managementSurface->pitch);
   SDL_GetRGBA(managementFocusRow[1000], managementSurface->format,
               &managementR, &managementG, &managementB, &managementA);
   check(managementR == kFocusColor.r && managementG == kFocusColor.g &&
@@ -572,12 +572,12 @@ int main(int argc, char **argv) {
   fill(managementRenderer, 0, 0, kCanvasWidth, kCanvasHeight,
        {0, 0, 0, 255});
   const std::array<StateSlotView, kStateSlotCount> pauseSlots{};
-  drawPauseMenu(managementRenderer, "F-1 Race", 0, 0, pauseSlots, {}, 0,
+  drawPauseMenu(managementRenderer, "F-1 Race", false, 0, 0, pauseSlots, {}, 0,
                 launcher::i18n::Language::English, managementPrompts, teal);
   SDL_RenderPresent(managementRenderer);
   const auto *pauseFocusRow = reinterpret_cast<const Uint32 *>(
       static_cast<const Uint8 *>(managementSurface->pixels) +
-      320 * managementSurface->pitch);
+      339 * managementSurface->pitch);
   SDL_GetRGBA(pauseFocusRow[1000], managementSurface->format, &managementR,
               &managementG, &managementB, &managementA);
   check(managementR == kFocusColor.r && managementG == kFocusColor.g &&
@@ -644,51 +644,46 @@ int main(int argc, char **argv) {
       clearPreview();
       drawGameManagementOverlay(managementRenderer, managementEntry, 0,
           ManagementDialog::Menu, 0, false, language, accent);
-      check(pixelEquals(1160, 220, accent) && pixelEquals(1000, 215, kFocusColor),
+      check(pixelEquals(1160, 340, accent) && pixelEquals(1000, 313, kFocusColor),
             "Management rows retain every theme accent and the system focus ring");
       clearPreview();
-      drawGameManagementOverlay(managementRenderer, managementEntry, 4,
+      drawGameManagementOverlay(managementRenderer, managementEntry, 3,
           ManagementDialog::Menu, 0, false, language, accent);
       check(pixelEquals(1180, 510, {255, 157, 150, 255}),
             "Destructive selections retain semantic red across themes");
       clearPreview();
       drawGameManagementOverlay(managementRenderer, managementEntry, 0,
           ManagementDialog::Info, 0, false, language, accent);
-      check(pixelEquals(850, 520, accent) && pixelEquals(640, 493, kFocusColor),
+      check(pixelEquals(850, 520, accent) && pixelEquals(640, 494, kFocusColor),
             "The Info Back button has the active accent and focus ring");
       for (int choice = 0; choice < 2; ++choice) {
         clearPreview();
         drawGameManagementOverlay(managementRenderer, managementEntry, 0,
             ManagementDialog::ConfirmRemoveRom, choice, false, language, accent);
-        check(pixelEquals(350 + 360 * choice, 500, accent) &&
-                   pixelEquals(450 + 370 * choice, 473, kFocusColor),
+        check(pixelEquals(470 + 198 * choice, 426, accent) &&
+                   pixelEquals(500 + 289 * choice, 395, kFocusColor),
               "Both management choices use shared theme-aware buttons");
         clearPreview();
         drawQuitConfirm(managementRenderer, choice, language, accent);
-        check(pixelEquals(445 + 270 * choice, 426, accent) &&
-                   pixelEquals(500 + 280 * choice, 395, kFocusColor),
+        check(pixelEquals(470 + 198 * choice, 426, accent) &&
+                   pixelEquals(500 + 289 * choice, 395, kFocusColor),
               "Quit confirmation choices keep their accent and ring");
-        clearPreview();
-        drawPowerCycleConfirm(managementRenderer, choice, language, accent);
-        check(pixelEquals(430 + 245 * choice, 416, accent) &&
-                   pixelEquals(500 + 260 * choice, 389, kFocusColor),
-              "Power-cycle choices use the same button and focus geometry");
       }
       clearPreview();
-      drawPauseMenu(managementRenderer, "F-1 Race", 0, 0, pauseSlots, {}, 0,
+      drawPauseMenu(managementRenderer, "F-1 Race", false, 0, 0, pauseSlots, {}, 0,
                     language, managementPrompts, accent);
-      check(pixelEquals(1170, 335, accent) && pixelEquals(1000, 320, kFocusColor),
+      check(pixelEquals(1170, 357, accent) && pixelEquals(1000, 339, kFocusColor),
             "Pause actions retain theme accent and focus ring");
       clearPreview();
       drawPauseVideoPanel(managementRenderer, 0, {}, language, accent);
-      check(pixelEquals(1050, 288, accent),
+      check(pixelEquals(1050, 267, accent),
             "Display rows retain theme accent");
-      check(pixelEquals(1000, 243, kFocusColor),
+      check(pixelEquals(1000, 262, kFocusColor),
             "Display rows retain the shared focus ring");
       clearPreview();
       drawPauseCoreOptionsPanel(managementRenderer, 0, 0, {option}, language,
                                 accent);
-      check(pixelEquals(1050, 275, accent) && pixelEquals(1000, 243, kFocusColor),
+      check(pixelEquals(1050, 267, accent) && pixelEquals(1000, 262, kFocusColor),
             "Core option rows retain theme accent and focus ring");
       launcher::AppSettings settings;
       settings.accent = theme;
@@ -698,8 +693,11 @@ int main(int argc, char **argv) {
         drawSettings(managementRenderer, settings, category, 0, false, {},
                      launcher::config::ControllerStyle::Xbox, {},
                      managementPrompts, false, 1);
-        const int top = category == 0 ? 301 : (category == 1 ? 328 :
-                         (category == 3 ? 298 : 317));
+        // The cores table now starts at 320 (it used to hug the heading at
+        // 280), so its first row's ring sits at 317.
+        const int top = category == 0 || category == 1 ? 222
+                        : category == 3 ? 216
+                                        : 320;
         check(pixelEquals(900, top - 3, kFocusColor),
               "Every settings row style shares the focus primitive");
       }

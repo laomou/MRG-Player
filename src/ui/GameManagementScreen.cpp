@@ -11,7 +11,9 @@
 
 #include "game/GamePlatform.hpp"
 #include "i18n/Localization.hpp"
+#include "ui/Dialog.hpp"
 #include "ui/Primitives.hpp"
+#include "ui/Row.hpp"
 #include "util/Utf8Path.hpp"
 
 namespace launcher::ui {
@@ -38,24 +40,27 @@ const ManagementLayout &managementLayout() {
     constexpr float kPanelWidth = 442.0f;
     const float width = static_cast<float>(kCanvasWidth);
     const float height = static_cast<float>(kCanvasHeight);
-    // The drawer is exactly as tall as its six rows: it floats in the middle of
+    // The drawer is exactly as tall as its four rows: it floats in the middle of
     // the canvas instead of running the full height with a hole under the last
     // action, where the footer legend used to live.
     constexpr float kTopInset = 29.0f;
     constexpr float kBottomInset = 24.0f;
     constexpr float kHeaderHeight = 103.0f;
     constexpr float kGap = 13.0f;
-    constexpr float kRowsTop = 15.0f;
-    constexpr float kRowHeight = 54.0f;
-    constexpr float kRowGap = 14.0f;
-    constexpr float kSectionGap = 14.0f;
-    const float rowsHeight = kManagementActionCount * kRowHeight +
-                             (kManagementActionCount - 1) * kRowGap +
-                             kSectionGap;
-    const float panelHeight = kTopInset + kHeaderHeight + 2 * kGap + kRowsTop +
-                              rowsHeight + kBottomInset;
-    const Rect bounds{width - kMargin - kPanelWidth, (height - panelHeight) / 2,
-                      kPanelWidth, panelHeight};
+    // The rows start just under the header rule. Anything larger reads as a hole
+    // between the game's name and its first action.
+    constexpr float kRowsTop = 14.0f;
+    constexpr float kRowHeight = 50.0f;
+    constexpr float kRowGap = 8.0f;
+    constexpr float kSectionGap = 8.0f;
+    // Top inset + header + the gap under it + rows + bottom inset, so the panel
+    // hugs its content instead of carrying empty space at either end.
+    constexpr float kPanelHeight =
+        kTopInset + kHeaderHeight + kGap + kRowsTop +
+        kManagementActionCount * kRowHeight +
+        (kManagementActionCount - 1) * kRowGap + kBottomInset;
+    const Rect bounds{width - kMargin - kPanelWidth, (height - kPanelHeight) / 2,
+                      kPanelWidth, kPanelHeight};
     const PanelLayout panel = panelLayout(
         bounds, bounds.inset(26, kTopInset, 26, kBottomInset), kHeaderHeight, 0,
         kGap);
@@ -69,9 +74,10 @@ const ManagementLayout &managementLayout() {
     out.confirmButtons =
         equalColumns({out.confirm.x + 51, out.confirm.y + 356,
                       out.confirm.w - 102, 53}, 2, 30);
-    out.info = {(width - 712) / 2, (height - 488) / 2, 712, 488};
-    out.infoBack = {out.info.x + 48, out.info.bottom() - 108, out.info.w - 96,
-                    54};
+    // The info sheet is a compact card: same width as the quit dialog, but tall
+    // enough for four label/value pairs and a full-width Back button.
+    out.info = {(width - 608) / 2, (height - 428) / 2, 608, 428};
+    out.infoBack = {out.info.x + 24, out.info.y + 351, out.info.w - 48, 47};
     return out;
   }();
   return layout;
@@ -105,55 +111,35 @@ void drawMenu(SDL_Renderer *renderer, const library::GameEntry &entry,
 
   // Frequent actions first; destructive actions are separated at the bottom.
   const std::array<TextId, kManagementActionCount> labels{
-      TextId::Start,
       entry.favorite ? TextId::Unfavorite : TextId::Favorite,
       TextId::GameInfo,
-      TextId::Cancel,
       TextId::RemoveFromLibrary,
       TextId::DeleteSaveData};
   // Actions whose label already says everything carry no second line; the row
   // then centres the label instead of leaving a hole underneath it.
   const std::array<std::string, kManagementActionCount> descriptions{
-      std::string(),
       tr(TextId::FavoriteDescription, language),
       tr(TextId::GameInfoDescription, language),
-      std::string(),
       tr(TextId::RemoveRomDescription, language),
       tr(saveDataPresent ? TextId::DeleteSaveDescription : TextId::NoSaveData,
          language)};
   for (int index = 0; index < kManagementActionCount; ++index) {
-    const Rect bounds = layout.actions.item(index);
-    const float y = bounds.y;
-    const bool selected = index == selectedAction;
-    const bool destructive = index >= 4;
-    const SDL_Color rowAccent =
-        destructive ? SDL_Color{255, 157, 150, 255} : themeAccent;
-    drawFocusablePlate(renderer, bounds.x, bounds.y, bounds.w, bounds.h, 12,
-                       selected      ? rowAccent
-                       : destructive ? SDL_Color{255, 108, 104, 12}
-                                     : SDL_Color{255, 255, 255, 12},
-                       selected);
-    // The row is its title and nothing else: a key glyph in front of it only
-    // repeated what the action row at the bottom of the shelf already said, and
-    // its fixed width pushed the title sideways.
-    text(renderer, static_cast<int>(panel.content.x + 18),
-         static_cast<int>(y + (descriptions[index].empty() ? 17 : 3)),
-         tr(labels[index], language), 2,
-         selected      ? SDL_Color{20, 24, 35, 255}
-         : destructive ? rowAccent
-                       : SDL_Color{241, 245, 251, 255});
-    if (!descriptions[index].empty()) {
-      text(renderer, static_cast<int>(panel.content.x + 18),
-           static_cast<int>(y + 31),
-           fitText(descriptions[index],
-                   static_cast<int>(panel.content.w - 36), 1),
-           1,
-           selected ? SDL_Color{38, 48, 54, 255}
-                    : SDL_Color{165, 181, 204, 255});
-    }
+    ActionRowStyle style;
+    style.selected = index == selectedAction;
+    style.destructive = index >= 2;
+    style.radius = 12.0f;
+    style.textInset = 18.0f;
+    drawActionRow(renderer, layout.actions.item(index),
+                  tr(labels[index], language), descriptions[index], themeAccent,
+                  style);
   }
-  fill(renderer, panel.content.x, layout.actions.item(4).y - 18,
-       panel.content.w, 1, {255, 157, 150, 36});
+  // The destructive group opens with a hairline. The rows are packed, so the
+  // rule has to sit in the gap above them: anchored 18 px up it painted across
+  // the bottom of the previous plate and read as a stray line inside the row.
+  const float ruleY =
+      (layout.actions.item(1).bottom() + layout.actions.item(2).y) / 2.0f;
+  fill(renderer, panel.content.x, static_cast<int>(ruleY), panel.content.w, 1,
+       {255, 157, 150, 36});
   // No key legend: the drawer has a CANCEL row of its own, so a strip under it
   // would only name the same two keys a second time.
 }
@@ -161,60 +147,19 @@ void drawMenu(SDL_Renderer *renderer, const library::GameEntry &entry,
 void drawConfirmation(SDL_Renderer *renderer, const library::GameEntry &entry,
                       ManagementDialog dialog, int confirmationChoice,
                       i18n::Language language, SDL_Color accent) {
-  const ManagementLayout &layout = managementLayout();
-  const Rect &bounds = layout.confirm;
-  const int x = static_cast<int>(bounds.x);
-  const int y = static_cast<int>(bounds.y);
-  fill(renderer, 0, 0, kCanvasWidth, kCanvasHeight, {2, 5, 12, 205});
-  rounded(renderer, bounds.x, bounds.y, bounds.w, bounds.h, 34,
-          {8, 16, 31, 255});
-  fill(renderer, bounds.x, bounds.y, bounds.w, 9, accent);
-  circle(renderer, x + 83, y + 83, 32, {255, 98, 94, 36});
-  centeredText(renderer, x + 83, y + 72, "!", 4, {255, 133, 128, 255});
+  (void)entry;
   const bool removeRom = dialog == ManagementDialog::ConfirmRemoveRom;
-  text(renderer, x + 138, y + 52,
-       tr(removeRom ? TextId::RemoveGame : TextId::DeleteSaveData, language), 2,
-       {255, 143, 136, 255});
-  text(renderer, x + 138, y + 86,
-       tr(removeRom ? TextId::RemoveConfirmTitle
-                    : TextId::DeleteSaveConfirmTitle,
-          language),
-       4, {255, 255, 255, 255});
-  text(renderer, x + 51, y + 148,
-       tr(removeRom ? TextId::RemoveConfirmDescription
-                    : TextId::DeleteSaveConfirmDescription,
-          language),
-       2, {224, 229, 239, 255});
-  rounded(renderer, x + 51, y + 170, bounds.w - 102, 69, 14,
-          {255, 255, 255, 14});
-  text(renderer, x + 71, y + 186, tr(TextId::File, language), 1,
-       {132, 145, 169, 255});
-  text(renderer, x + 71, y + 209,
-       fitText(paths::toUtf8(paths::fromUtf8(entry.filePath).filename()),
-               static_cast<int>(bounds.w - 272), 2),
-       2, {255, 255, 255, 255});
-  rounded(renderer, x + 51, y + 256, bounds.w - 102, 66, 14,
-          removeRom ? SDL_Color{120, 214, 148, 20}
-                    : SDL_Color{255, 98, 94, 20});
-  text(renderer, x + 100, y + 273,
-       tr(removeRom ? TextId::RomWillRemain : TextId::SaveWillRemain, language),
-       2,
-       removeRom ? SDL_Color{188, 234, 200, 255}
-                 : SDL_Color{255, 185, 180, 255});
-  text(renderer, x + 100, y + 296,
-       tr(removeRom ? TextId::RomRemainDescription
-                    : TextId::SaveRemainDescription,
-          language),
-       1, {143, 166, 151, 255});
-
-  drawChoiceButtons(renderer, layout.confirmButtons,
-                    {tr(TextId::Cancel, language),
-                     tr(removeRom ? TextId::RemoveRom : TextId::DeleteSaveData,
-                        language)}, confirmationChoice, accent,
-                    {255, 98, 94, 34}, {255, 170, 166, 255});
-  centeredText(renderer, x + 396, y + 437,
-               tr(TextId::SafeDefaultHint, language), 1,
-               {122, 135, 159, 255});
+  drawDialog(
+      renderer, dialogLayout(),
+      tr(removeRom ? TextId::RemoveConfirmTitle
+                   : TextId::DeleteSaveConfirmTitle,
+         language),
+      tr(removeRom ? TextId::RemoveConfirmDescription
+                   : TextId::DeleteSaveConfirmDescription,
+         language),
+      {tr(TextId::Cancel, language),
+       tr(removeRom ? TextId::RemoveRom : TextId::Delete, language)},
+      confirmationChoice, accent, true);
 }
 
 std::string lastPlayedText(std::int64_t timestamp, i18n::Language language) {
@@ -235,43 +180,43 @@ void drawInfo(SDL_Renderer *renderer, const library::GameEntry &entry,
   const Rect &info = layout.info;
   const int x = static_cast<int>(info.x);
   const int y = static_cast<int>(info.y);
-  const int fileWidth = static_cast<int>(info.w - 104);
+  const int fileWidth = static_cast<int>(info.w - 64);
   fill(renderer, 0, 0, kCanvasWidth, kCanvasHeight, {2, 5, 12, 205});
   rounded(renderer, info.x, info.y, info.w, info.h, 32, {8, 16, 31, 255});
-  text(renderer, x + 48, y + 40, tr(TextId::GameInfo, language), 4,
-       {255, 255, 255, 255});
-  text(renderer, x + 48, y + 85, tr(TextId::Title, language), 1,
+  centeredText(renderer, static_cast<int>(info.centerX()), y + 40,
+               tr(TextId::GameInfo, language), 4, {255, 255, 255, 255});
+  text(renderer, x + 32, y + 85, tr(TextId::Title, language), 1,
        {132, 145, 169, 255});
-  text(renderer, x + 48, y + 107, fitText(entry.title, fileWidth - 8, 3), 3,
+  text(renderer, x + 32, y + 107, fitText(entry.title, fileWidth - 8, 3), 3,
        accent);
-  text(renderer, x + 48, y + 154, tr(TextId::File, language), 1,
+  text(renderer, x + 32, y + 154, tr(TextId::File, language), 1,
        {132, 145, 169, 255});
   // The whole path, not just the file name: the row above promises the ROM's
   // location, and a bare "俄罗斯方块.nes" says nothing about which folder or
   // which card it lives on.
   const std::string romPath = paths::toUtf8(paths::fromUtf8(entry.filePath));
   const int pathScale = textWidth(romPath, 2) <= fileWidth ? 2 : 1;
-  text(renderer, x + 48, y + 176, fitText(romPath, fileWidth, pathScale),
+  text(renderer, x + 32, y + 176, fitText(romPath, fileWidth, pathScale),
        pathScale, {235, 239, 247, 255});
 
-  text(renderer, x + 48, y + 222, tr(TextId::PlayTime, language), 1,
+  text(renderer, x + 32, y + 222, tr(TextId::PlayTime, language), 1,
        {132, 145, 169, 255});
-  text(renderer, x + 48, y + 245,
+  text(renderer, x + 32, y + 245,
        i18n::durationText(entry.playSeconds, language), 2,
        {235, 239, 247, 255});
-  text(renderer, x + 348, y + 222, tr(TextId::LastPlayed, language), 1,
+  text(renderer, x + 296, y + 222, tr(TextId::LastPlayed, language), 1,
        {132, 145, 169, 255});
-  text(renderer, x + 348, y + 245, lastPlayedText(entry.lastPlayed, language),
+  text(renderer, x + 296, y + 245, lastPlayedText(entry.lastPlayed, language),
        2, {235, 239, 247, 255});
 
-  text(renderer, x + 48, y + 291, tr(TextId::FavoriteStatus, language), 1,
+  text(renderer, x + 32, y + 291, tr(TextId::FavoriteStatus, language), 1,
        {132, 145, 169, 255});
-  text(renderer, x + 48, y + 314,
+  text(renderer, x + 32, y + 314,
        tr(entry.favorite ? TextId::On : TextId::Off, language), 2,
        entry.favorite ? accent : SDL_Color{180, 190, 210, 255});
-  text(renderer, x + 348, y + 291, tr(TextId::SaveData, language), 1,
+  text(renderer, x + 296, y + 291, tr(TextId::SaveData, language), 1,
        {132, 145, 169, 255});
-  text(renderer, x + 348, y + 314,
+  text(renderer, x + 296, y + 314,
        tr(saveDataPresent ? TextId::SaveDataPresent : TextId::None, language),
        2,
        saveDataPresent ? SDL_Color{132, 220, 157, 255}
@@ -303,7 +248,7 @@ int managementActionAt(float x, float y) {
 }
 
 int confirmationChoiceAt(float x, float y) {
-  return managementLayout().confirmButtons.hit(x, y);
+  return dialogChoiceAt(dialogLayout(), x, y);
 }
 
 bool managementInfoBackAt(float x, float y) {

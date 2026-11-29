@@ -18,9 +18,9 @@ namespace launcher::ui {
 namespace {
 constexpr float kPi = 3.14159265358979323846f;
 using Glyph = std::array<std::uint8_t, 7>;
-std::array<TTF_Font *, 6> gFonts{};
+std::array<TTF_Font *, 8> gFonts{};
 std::string gFontPath;
-std::array<TTF_Font *, 6> gLatinFonts{};
+std::array<TTF_Font *, 8> gLatinFonts{};
 std::string gLatinFontPath;
 
 // Native 1280x720 canvas units to output pixels. Every primitive converts on
@@ -368,18 +368,20 @@ bool requiresUtf8Font(const std::string &value) {
                      [](unsigned char ch) { return ch >= 0x80; });
 }
 
-// The four sizes the interface uses, in canvas units; the output scale turns
-// them into the pixel size FreeType actually rasterises.
-constexpr std::array<int, 6> kFontSizes{0, 14, 20, 28, 36, 44};
+// The interface sizes, in canvas units; the output scale turns them into the
+// pixel size FreeType rasterises. 1..5 are the original ladder, 6 is the card
+// title, and 7 is the dense controller/core table. Nothing functional goes
+// below scale 1 (16 px), which is the readable floor on the 324 PPI panel.
+constexpr std::array<int, 8> kFontSizes{0, 16, 22, 28, 36, 44, 24, 20};
 
 int fontPixels(int scale) {
-  scale = std::clamp(scale, 1, 5);
+  scale = std::clamp(scale, 1, 7);
   return std::max(
       1, static_cast<int>(std::lround(kFontSizes[scale] * gScale)));
 }
 
 TTF_Font *fontForScale(int scale, bool latin = false) {
-  scale = std::clamp(scale, 1, 5);
+  scale = std::clamp(scale, 1, 7);
   TTF_Font *&font =
       (latin ? gLatinFonts : gFonts)[static_cast<std::size_t>(scale)];
   const auto &path = latin ? gLatinFontPath : gFontPath;
@@ -1023,21 +1025,6 @@ void drawPanel(SDL_Renderer *renderer, Rect bounds, float radius,
                SDL_Color plate, Rect shadow, SDL_Color shadowColor) {
   rounded(renderer, shadow.x, shadow.y, shadow.w, shadow.h, radius, shadowColor);
   rounded(renderer, bounds.x, bounds.y, bounds.w, bounds.h, radius, plate);
-}
-
-void drawConfirmFrame(SDL_Renderer *renderer, const ConfirmLayout &layout,
-                      const std::string &title, const std::string &body,
-                      SDL_Color accent, Uint8 scrimAlpha) {
-  fill(renderer, 0, 0, kCanvasWidth, kCanvasHeight, {2, 5, 12, scrimAlpha});
-  drawPanel(renderer, layout.bounds, 28, {12, 21, 37, 245},
-            layout.bounds.translated(8, 10), {0, 0, 0, 70});
-  const Rect heading = layout.heading;
-  rounded(renderer, heading.x, heading.y, 4, heading.h, 2, accent);
-  text(renderer, heading.x + 20, heading.y + 2,
-       fitText(title, static_cast<int>(heading.w - 20), 2), 2, accent);
-  text(renderer, layout.body.x, layout.body.y,
-       fitText(body, static_cast<int>(layout.body.w), 2), 2,
-       {206, 216, 232, 255});
 }
 
 void drawChoiceButtons(SDL_Renderer *renderer, const LinearLayout &layout,

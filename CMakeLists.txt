@@ -272,6 +272,7 @@ add_executable(mrg-player
   src/model/Game.cpp
   src/ui/Controls.cpp
   src/ui/CoverCache.cpp
+  src/ui/Dialog.cpp
   src/ui/GameManagementScreen.cpp
   src/platform/BrickLed.cpp
   src/platform/RomFilePicker.cpp
@@ -279,6 +280,7 @@ add_executable(mrg-player
   src/ui/GameControls.cpp
   src/ui/PauseMenuScreen.cpp
   src/ui/Primitives.cpp
+  src/ui/Row.cpp
   src/ui/SettingsScreen.cpp
   src/util/Image.cpp
   src/util/PngWriter.cpp
@@ -533,8 +535,10 @@ if(BUILD_TESTING)
     tests/GameControlsTest.cpp
     src/ui/Controls.cpp
     src/ui/Primitives.cpp
+    src/ui/Row.cpp
     src/ui/HomeScreen.cpp
     src/ui/GameControls.cpp
+    src/ui/Dialog.cpp
     src/ui/PauseMenuScreen.cpp
     src/ui/GameManagementScreen.cpp
     src/ui/SettingsScreen.cpp

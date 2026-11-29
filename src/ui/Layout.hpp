@@ -93,24 +93,4 @@ inline PanelLayout panelLayout(Rect bounds, Rect inner, float headerHeight,
           {inner.x, inner.bottom() - footer, inner.w, footer}};
 }
 
-struct ConfirmLayout {
-  Rect bounds;
-  Rect heading;
-  Rect body;
-  LinearLayout buttons;
-  Rect footer;
-};
-
-// Button widths come from the row, never from separate paint/hit constants.
-inline ConfirmLayout confirmLayout(Rect bounds, float buttonTop,
-                                   float buttonInset, float buttonGap,
-                                   float footerBottom) {
-  const Rect inner = bounds.inset(36, 40, 36, 0);
-  return {bounds, {inner.x, inner.y, inner.w, 32},
-          {inner.x, inner.y + 66, inner.w, buttonTop - 114},
-          equalColumns({bounds.x + buttonInset, bounds.y + buttonTop,
-                        bounds.w - 2 * buttonInset, 64}, 2, buttonGap),
-          {inner.x, bounds.bottom() - footerBottom - 26, inner.w, 26}};
-}
-
 } // namespace launcher::ui
