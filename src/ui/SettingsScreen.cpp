@@ -528,18 +528,14 @@ void drawSettings(SDL_Renderer *renderer, const AppSettings &settings,
   drawBackground(renderer, game);
   fill(renderer, 0, 0, kCanvasWidth, kCanvasHeight, {2, 8, 20, 128});
 
-  rounded(renderer, 58, 46, 4, 26, 2, game.accent);
-  text(renderer, 74, 43, "MRG PLAYER", 3, {255, 255, 255, 255});
-  text(renderer, 74, 79, "RETRO GAMES. TIMELESS PLAY.", 1,
-       {167, 184, 207, 255});
-  // Same header rhythm as the library: the section label, the page title and
-  // the subtitle sit on the lines the home screen uses, so the content below
-  // starts on the same shelf line on both pages. The block is pulled up so the
-  // air above it (under the wordmark) matches the air below it.
-  text(renderer, 58, 128, tr(TextId::System, language), 2, game.accent);
-  text(renderer, 58, 154, tr(TextId::SettingsTitle, language), 3,
+  // Settings is a page inside the launcher, not a second splash screen, so it
+  // drops the wordmark and starts on the same section block as the shelf and
+  // the cover wall. The rail keeps its old top edge, leaving the extra air
+  // under the subtitle instead of pushing the content rows down.
+  text(renderer, 58, 110, tr(TextId::System, language), 1, game.accent);
+  text(renderer, 58, 132, tr(TextId::SettingsTitle, language), 3,
        {255, 255, 255, 255});
-  text(renderer, 58, 190, tr(TextId::SettingsSubtitle, language), 1,
+  text(renderer, 58, 170, tr(TextId::SettingsSubtitle, language), 1,
        {173, 190, 207, 255});
 
   rounded(renderer, 58, static_cast<float>(kRailTop), 264,
