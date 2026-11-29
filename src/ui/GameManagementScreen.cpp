@@ -133,8 +133,13 @@ void drawMenu(SDL_Renderer *renderer, const library::GameEntry &entry,
                   tr(labels[index], language), descriptions[index], themeAccent,
                   style);
   }
-  fill(renderer, panel.content.x, layout.actions.item(2).y - 18,
-       panel.content.w, 1, {255, 157, 150, 36});
+  // The destructive group opens with a hairline. The rows are packed, so the
+  // rule has to sit in the gap above them: anchored 18 px up it painted across
+  // the bottom of the previous plate and read as a stray line inside the row.
+  const float ruleY =
+      (layout.actions.item(1).bottom() + layout.actions.item(2).y) / 2.0f;
+  fill(renderer, panel.content.x, static_cast<int>(ruleY), panel.content.w, 1,
+       {255, 157, 150, 36});
   // No key legend: the drawer has a CANCEL row of its own, so a strip under it
   // would only name the same two keys a second time.
 }
