@@ -37,4 +37,9 @@ namespace launcher::config {
 // in the root next to settings.ini.
 [[nodiscard]] std::string coverNamesPath();
 
+// PEM bundle for HTTPS. The pak ships one under res/ because the handheld
+// firmware has no CA store at all; a desktop build finds the copy installed
+// beside the binary, and an empty string means there is none to use.
+[[nodiscard]] std::string certificateBundlePath();
+
 } // namespace launcher::config

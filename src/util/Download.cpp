@@ -57,7 +57,11 @@ std::string narrow(const std::wstring &text) {
 
 #if defined(_WIN32)
 DownloadStatus downloadFile(const std::string &url, const std::string &target, std::uint64_t maximumBytes,
-                            std::uint64_t &written, std::string &error) {
+                            std::uint64_t &written, std::string &error,
+                            const DownloadOptions &options) {
+  // WinHTTP validates against the Windows certificate store, which every desktop
+  // has; the bundle and the insecure switch exist for the handheld firmware.
+  (void)options;
   written = 0;
   const std::wstring wideUrl = widen(url);
   URL_COMPONENTS parts{};
@@ -215,12 +219,20 @@ DownloadStatus classifyWget(int code) {
 }  // namespace
 
 DownloadStatus downloadFile(const std::string &url, const std::string &target, std::uint64_t maximumBytes,
-                            std::uint64_t &written, std::string &error) {
+                            std::uint64_t &written, std::string &error,
+                            const DownloadOptions &options) {
   written = 0;
   // The cap is applied twice: curl refuses a body larger than the limit before
   // it writes anything, and the result is checked afterwards because wget has
   // no equivalent option and older curls ignore it for chunked replies.
   std::vector<std::string> curl{"curl", "-fsSL", "--retry", "2", "--max-time", "120"};
+  // The firmware has no CA store, so an HTTPS request there has to name a
+  // bundle or give up on verification; without one curl fails with code 60.
+  if (!options.caBundle.empty()) {
+    curl.insert(curl.end(), {"--cacert", options.caBundle});
+  } else if (options.allowInsecure) {
+    curl.push_back("--insecure");
+  }
   if (maximumBytes != 0) {
     curl.insert(curl.end(), {"--max-filesize", std::to_string(maximumBytes)});
   }
@@ -232,7 +244,11 @@ DownloadStatus downloadFile(const std::string &url, const std::string &target, s
   // Only reach for wget when curl is not installed. Once curl ran, a retry
   // through another client would repeat the same timeout for no new answer.
   if (!curlResult.started) {
-    const ProgramResult wgetResult = runProgram({"wget", "-q", "-T", "60", "-O", target, url});
+    std::vector<std::string> wget{"wget", "-q", "-T", "60"};
+    if (options.allowInsecure && options.caBundle.empty())
+      wget.push_back("--no-check-certificate");
+    wget.insert(wget.end(), {"-O", target, url});
+    const ProgramResult wgetResult = runProgram(wget);
     if (!wgetResult.started) {
       error = "The download failed; install curl or wget, or fetch the file by hand";
       return DownloadStatus::Failed;
