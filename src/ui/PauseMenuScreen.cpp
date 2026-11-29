@@ -275,10 +275,32 @@ void drawPauseVideoPanel(SDL_Renderer *renderer, int row,
 
   const float hintY =
       layout.videoRows.item(kPauseVideoRowCount - 1).bottom() + 26;
+  // The hint is a sentence, not a label: truncating it hid the one instruction
+  // that explains how to follow the launcher's defaults. Split it at a space
+  // when it does not fit, and only fall back to eliding one impossible word.
+  const std::string hint = tr(TextId::UseGlobalDefaultsHint, language);
+  const int hintWidth = static_cast<int>(panel.content.w);
+  std::string first = hint;
+  std::string second;
+  if (textWidth(hint, 1) > hintWidth) {
+    std::size_t split = std::string::npos;
+    for (std::size_t space = hint.find(' '); space != std::string::npos;
+         space = hint.find(' ', space + 1)) {
+      if (textWidth(hint.substr(0, space), 1) <= hintWidth) split = space;
+    }
+    if (split != std::string::npos) {
+      first = hint.substr(0, split);
+      second = hint.substr(split + 1);
+    } else {
+      first = fitText(hint, hintWidth, 1);
+    }
+  }
   text(renderer, static_cast<int>(panel.content.x), static_cast<int>(hintY),
-       fitText(tr(TextId::UseGlobalDefaultsHint, language),
-               static_cast<int>(panel.content.w), 1),
-       1, {165, 181, 204, 255});
+       first, 1, {165, 181, 204, 255});
+  if (!second.empty())
+    text(renderer, static_cast<int>(panel.content.x),
+         static_cast<int>(hintY + 22), fitText(second, hintWidth, 1), 1,
+         {165, 181, 204, 255});
 
 }
 

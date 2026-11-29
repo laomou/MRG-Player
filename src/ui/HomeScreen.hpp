@@ -27,17 +27,22 @@ void drawHome(SDL_Renderer *renderer, int selectedGame, Uint64 toastUntil, std::
               bool showPills = true);
 void moveSelection(int &selectedGame, int direction, int count);
 
-// The strip names the two things the pointer can do with the selected card --
-// start it on the right, open its drawer on the left. The entries are buttons
-// for the mouse, but they never take focus: the keys stay on the cards, so the
-// strip is always drawn idle.
+// The strip names what the focused thing answers to. It is a legend, not a
+// focus stop: the keys stay on the shelf or the header. The pointer can still
+// press an entry, and homeActionAt maps it back to 0 confirm, 1 options, or
+// 2 quit so a click can never fall through to the wrong action.
 [[nodiscard]] int homeActionAt(float x, float y, bool hasGame,
-                               bool moreSelected, i18n::Language language,
+                               bool moreSelected, HomeFocus focus,
+                               int focusedPill, i18n::Language language,
                                const config::InputPrompts &prompts);
 [[nodiscard]] int homeCardAt(float x, float y, int count, float rowOffset);
-// Ten game cards and the "more" tile that closes the row: everything that walks
-// the shelf counts slots, not games, so an empty card can hold the selection.
+// Ten game cards and, only when there is an eleventh game, the "more" tile that
+// closes the row. Everything that walks the shelf counts slots, not games, so an
+// empty card can hold the selection; a short library has no tile at all.
+inline constexpr int kHomeGameSlots = 10;
 [[nodiscard]] int homeSlotCount(const library::GameLibrary &library);
+// The tile's shelf position, or -1 when the library fits in the ten cards.
+[[nodiscard]] int homeMoreSlot(const library::GameLibrary &library);
 
 // The cover wall behind the "more" tile: every game, newest play first. The
 // order is the page's own, so the cursor is an index into it.

@@ -36,13 +36,22 @@ struct ControlHelpLayout {
   Rect panel;
   LinearLayout rows;
   Rect back;
+  float pageY = 0.0f;
+  float dividerY = 0.0f;
+  float pauseY = 0.0f;
+  float noteY = 0.0f;
 };
-ControlHelpLayout controlHelpLayout();
+// The panel hugs the rows it actually prints: a five-row handheld map should
+// not leave half the screen empty under it. The page indicator is only added
+// when the mapping needs more than one page.
+ControlHelpLayout controlHelpLayout(int visibleRows = kControlHelpRows,
+                                    bool paged = true);
 int controlHelpPageCount(const ControlHelp &help);
+int controlHelpVisibleRows(const ControlHelp &help);
 bool controlHelpBackAt(float x, float y);
 // Confirm activates the sole focused Back button. Directions page long custom
 // mappings; no new shortcut is needed to enter or leave this screen.
-bool controlHelpBackEvent(const SDL_Event &event);
+bool controlHelpBackEvent(const SDL_Event &event, const ControlHelp &help);
 int controlHelpPageStep(const SDL_Event &event);
 void drawControlHelp(SDL_Renderer *renderer, const ControlHelp &help, int page,
                      i18n::Language language, SDL_Color accent);

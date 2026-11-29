@@ -90,34 +90,41 @@ void testGameControls(const char *fontPath) {
             controlHelpBackAt(layout.back.centerX(), layout.back.centerY()) &&
             !controlHelpBackAt(layout.back.right(), layout.back.centerY()),
         "Help rows, pagination and Back fit and share half-open hit geometry");
+  const auto brick = help(GamePlatform::Nes, ControlHelpDevice::Brick);
+  const int brickRows = controlHelpVisibleRows(brick);
+  const auto shortLayout = controlHelpLayout(brickRows, false);
+  check(brickRows == 5 && shortLayout.panel.h < layout.panel.h &&
+            shortLayout.back.bottom() < shortLayout.panel.bottom(),
+        "A five-row handheld map shrinks the panel instead of leaving a hole");
   setOutputSize(kCanvasWidth, kCanvasHeight);
   setWindowSize(0, 0);
   SDL_Event event{};
   event.type = SDL_KEYDOWN;
   for (const auto key : {SDLK_RETURN, SDLK_ESCAPE, SDLK_SPACE, SDLK_b}) {
     event.key.keysym.sym = key;
-    check(controlHelpBackEvent(event), "Keyboard confirm/back closes help");
+    check(controlHelpBackEvent(event, brick), "Keyboard confirm/back closes help");
   }
   event.key.repeat = 1;
-  check(!controlHelpBackEvent(event), "Opening key repeat cannot immediately close help");
+  check(!controlHelpBackEvent(event, brick),
+        "Opening key repeat cannot immediately close help");
   event.key.repeat = 0;
   event.key.keysym.sym = SDLK_RIGHT;
-  check(!controlHelpBackEvent(event) && controlHelpPageStep(event) == 1,
+  check(!controlHelpBackEvent(event, brick) && controlHelpPageStep(event) == 1,
         "Directions page help instead of dismissing it");
   event.type = SDL_CONTROLLERBUTTONDOWN;
   event.cbutton.button = SDL_CONTROLLER_BUTTON_A;
-  check(controlHelpBackEvent(event), "Controller confirm activates focused Back");
+  check(controlHelpBackEvent(event, brick), "Controller confirm activates focused Back");
   event.cbutton.button = SDL_CONTROLLER_BUTTON_B;
-  check(controlHelpBackEvent(event), "Controller cancel closes help");
+  check(controlHelpBackEvent(event, brick), "Controller cancel closes help");
   event.cbutton.button = SDL_CONTROLLER_BUTTON_DPAD_LEFT;
   check(controlHelpPageStep(event) == -1, "Dpad pages help");
   event.type = SDL_MOUSEBUTTONDOWN;
   event.button.button = SDL_BUTTON_LEFT;
-  event.button.x = static_cast<int>(layout.back.centerX());
-  event.button.y = static_cast<int>(layout.back.centerY());
-  check(controlHelpBackEvent(event), "Back button pointer target matches painting");
+  event.button.x = static_cast<int>(shortLayout.back.centerX());
+  event.button.y = static_cast<int>(shortLayout.back.centerY());
+  check(controlHelpBackEvent(event, brick), "Back button pointer target matches painting");
   event.button.x = 0;
-  check(!controlHelpBackEvent(event), "Clicking the game does not activate Back");
+  check(!controlHelpBackEvent(event, brick), "Clicking the game does not activate Back");
 
   SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormat(
       0, kCanvasWidth, kCanvasHeight, 32, SDL_PIXELFORMAT_RGBA32);
@@ -179,18 +186,22 @@ void testGameControls(const char *fontPath) {
                                 ControlHelpDevice::Brick}) {
         const auto model = gameControlHelp(GamePlatform::Gba, bindings, device,
                                           ControllerStyle::Xbox, language);
+        const auto drawn = controlHelpLayout(controlHelpVisibleRows(model),
+                                             controlHelpPageCount(model) > 1);
         clear();
         const auto accent = accentColor(theme);
         drawControlHelp(renderer, model, 99, language, accent);
-        auto p = pixel(static_cast<int>(layout.back.x + 12), static_cast<int>(layout.back.centerY()));
+        auto p = pixel(static_cast<int>(drawn.back.x + 12),
+                       static_cast<int>(drawn.back.centerY()));
         check(p.r == accent.r && p.g == accent.g && p.b == accent.b,
               "Back follows every theme accent");
-        p = pixel(static_cast<int>(layout.back.centerX()), static_cast<int>(layout.back.y - 3));
+        p = pixel(static_cast<int>(drawn.back.centerX()),
+                  static_cast<int>(drawn.back.y - 3));
         check(p.r == kFocusColor.r && p.g == kFocusColor.g && p.b == kFocusColor.b,
               "Help Back carries the shared white focus ring");
-        const int subtitleDotX = static_cast<int>(layout.panel.x + 32) +
+        const int subtitleDotX = static_cast<int>(drawn.panel.x + 32) +
             textWidth(std::string(game::platformDescriptor(GamePlatform::Gba).displayName), 1) + 6;
-        const int subtitleDotY = static_cast<int>(layout.panel.y + 87);
+        const int subtitleDotY = static_cast<int>(drawn.panel.y + 87);
         p = pixel(subtitleDotX, subtitleDotY);
         check(p.r == 174 && p.g == 188 && p.b == 208 &&
                   pixel(subtitleDotX, subtitleDotY - 4).r < 50,

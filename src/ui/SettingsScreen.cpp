@@ -865,6 +865,9 @@ std::vector<Hint> settingsFooterHints(int category, int row,
     if (row == 1)
       footer.push_back({i18n::tr(i18n::TextId::ConfirmControl, language),
                         prompts.confirm, true});
+  } else if (category == 7) {
+    // About only reports: BACK is the whole page, and "A CHANGE" promised an
+    // edit that does not exist.
   } else {
     footer.push_back(
         {i18n::tr(i18n::TextId::ChangeControl, language), prompts.confirm, true});

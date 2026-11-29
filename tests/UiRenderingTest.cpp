@@ -287,6 +287,10 @@ int main(int argc, char **argv) {
         settingsFooterHints(5, 0, {}, true, english, prompts);
     check(refresh.size() == 2 && refresh[1].label == "REFRESH",
           "The core page spends the action key on the refresh button");
+    const auto about = settingsFooterHints(7, 0, {}, false, english, prompts);
+    check(about.size() == 1 && about[0].label == "BACK" &&
+              !about[0].accent,
+          "About only reports, so it offers back and no change");
   }
   check(managementInfoBackAt(640, 520) &&
             !managementInfoBackAt(640, 495.9f) &&

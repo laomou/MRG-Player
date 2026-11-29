@@ -296,8 +296,11 @@ void drawMoreTile(SDL_Renderer *renderer, const HomeLayout &layout,
   const float centreY = layout.shelfBottom - box.height * 0.5f;
   const std::string label =
       i18n::tr(i18n::TextId::MoreGames, language);
+  // The label belongs to the tile, not to the row: fit it to the tile's own
+  // width so the last column cannot push it through the shelf's clip edge.
   centeredText(renderer, static_cast<int>(centreX),
-               static_cast<int>(centreY - radius - 34.0f), label, 2,
+               static_cast<int>(centreY - radius - 34.0f),
+               fitText(label, static_cast<int>(box.width), 2), 2,
                {255, 255, 255, 255});
   // The ring is the tile's body: a lighter stroke when it is merely on screen,
   // the full accent when it holds the selection.
@@ -341,12 +344,21 @@ ConfirmLayout quitLayout() {
 // The keys the shelf answers to, written as a legend rather than a row of
 // buttons: the cards stay the only thing the direction keys act on, so the
 // strip never takes focus and the pointer never has to aim at a word. One word
-// per key, because the shelf above already says which game it is.
-std::vector<Hint> footerHints(bool hasGame, bool moreSelected,
+// per key, because the shelf above already says which game it is. B always
+// leaves the launcher, so its hint stays even on an empty slot.
+std::vector<Hint> footerHints(bool hasGame, bool moreSelected, HomeFocus focus,
                               i18n::Language language,
                               const config::InputPrompts &prompts) {
   std::vector<Hint> hints;
-  if (moreSelected) {
+  hints.push_back(
+      {i18n::tr(i18n::TextId::Quit, language), prompts.back, false});
+  if (focus == HomeFocus::Pills) {
+    // A pill is opened, not managed: X OPTIONS belongs to a game card and used
+    // to appear here even though it did nothing on the pill.
+    hints.push_back(
+        {i18n::tr(i18n::TextId::ConfirmControl, language), prompts.confirm,
+         true});
+  } else if (moreSelected) {
     // The tile opens the cover wall: there is nothing to manage yet, so it
     // only names the one button that does something on it.
     hints.push_back(
@@ -354,7 +366,7 @@ std::vector<Hint> footerHints(bool hasGame, bool moreSelected,
          true});
   } else if (hasGame) {
     // Confirming is the primary action, so it sits on the right where every
-    // other screen puts it; the drawer is secondary and takes the left slot.
+    // other screen puts it; the drawer is secondary and takes the middle slot.
     hints.push_back({i18n::tr(i18n::TextId::HintOptions, language),
                      prompts.options, false});
     hints.push_back(
@@ -374,14 +386,14 @@ void drawHome(SDL_Renderer *renderer, int selectedGame, Uint64 toastUntil, std::
               bool showFooter, bool showPills) {
   using i18n::TextId;
   using i18n::tr;
-  // Ten game cards, then the tile that opens the cover wall. The selection may
-  // rest on any of them: an empty card says nothing and draws no footer, and
-  // the tile only offers the one action it has.
-  const int gameSlots = static_cast<int>(gameLibrary.slotCount());
-  const int moreSlot = gameSlots;
-  selectedGame = std::clamp(selectedGame, 0, moreSlot);
+  // Ten game cards, then -- only when an eleventh game exists -- the tile that
+  // opens the cover wall. The selection may rest on any of them: an empty card
+  // says nothing, and the tile only offers the one action it has.
+  const int cellCount = homeSlotCount(gameLibrary);
+  const int moreSlot = homeMoreSlot(gameLibrary);
+  selectedGame = std::clamp(selectedGame, 0, cellCount - 1);
   const bool libraryEmpty = gameLibrary.entries().empty();
-  const bool moreSelected = selectedGame == moreSlot;
+  const bool moreSelected = moreSlot >= 0 && selectedGame == moreSlot;
   const library::GameEntry *selectedEntry =
       selectedGame < static_cast<int>(gameLibrary.entries().size())
           ? &gameLibrary.entries()[static_cast<std::size_t>(selectedGame)]
@@ -481,7 +493,7 @@ void drawHome(SDL_Renderer *renderer, int selectedGame, Uint64 toastUntil, std::
   const int lastColumn =
       firstColumn + static_cast<int>(std::ceil(layout.visibleSlots));
   for (int i = std::max(0, firstColumn - 1); i <= lastColumn; ++i) {
-    if (i == selectedGame || i > moreSlot)
+    if (i == selectedGame || i >= cellCount)
       continue;
     if (i == moreSlot) {
       drawMoreTile(renderer, layout, static_cast<float>(i) - rowOffset, false,
@@ -533,7 +545,7 @@ void drawHome(SDL_Renderer *renderer, int selectedGame, Uint64 toastUntil, std::
     fill(renderer, layout.rowLeft, layout.dividerY,
          layout.rowRight - layout.rowLeft, 1, {255, 255, 255, 24});
     const std::vector<Hint> hints = footerHints(
-        selectedEntry != nullptr, moreSelected, language, prompts);
+        selectedEntry != nullptr, moreSelected, focus, language, prompts);
     drawActionRow(renderer, layout.footerRight, layout.footerY, hints);
   }
 
@@ -547,10 +559,19 @@ void drawHome(SDL_Renderer *renderer, int selectedGame, Uint64 toastUntil, std::
 }
 
 
+int homeMoreSlot(const library::GameLibrary &library) {
+  // The wall exists for the games that do not fit in the ten-card shelf. A
+  // library of exactly ten has nothing behind the tile, so no tile is drawn.
+  return library.entries().size() > static_cast<std::size_t>(kHomeGameSlots)
+             ? kHomeGameSlots
+             : -1;
+}
+
 int homeSlotCount(const library::GameLibrary &library) {
-  // Ten cards plus the tile that closes the row. Movement wraps here, so the
-  // tile is reachable with the right key and the empty cards are not skipped.
-  return static_cast<int>(library.slotCount()) + 1;
+  // Ten cards, or those ten plus the tile that opens the rest. Movement wraps
+  // here, so the tile is reachable with the right key and empty cards are not
+  // skipped when the library is short.
+  return homeMoreSlot(library) >= 0 ? kHomeGameSlots + 1 : kHomeGameSlots;
 }
 
 std::vector<std::size_t> recentOrder(const library::GameLibrary &library) {
@@ -846,19 +867,26 @@ int homePillAt(float x, float y, i18n::Language language, std::size_t count) {
 }
 
 int homeActionAt(float x, float y, bool hasGame, bool moreSelected,
-                 i18n::Language language,
+                 HomeFocus focus, int focusedPill, i18n::Language language,
                  const config::InputPrompts &prompts) {
+  (void)focusedPill;
   const HomeLayout home = homeLayout();
+  const std::vector<Hint> hints =
+      footerHints(hasGame, moreSelected, focus, language, prompts);
   const auto layout =
-      actionLayout(home.footerRight, home.footerY,
-                   footerHints(hasGame, moreSelected, language, prompts));
+      actionLayout(home.footerRight, home.footerY, hints);
   for (std::size_t index = 0; index < layout.size(); ++index) {
     // Retain a little pointer padding around the small frames.
-    if (layout[index].expanded(4, 6).contains(x, y)) {
-      // Drawing order puts the drawer first; the ids keep start at zero so the
-      // mouse and the pad speak the same numbers.
-      return static_cast<int>(layout.size() - 1 - index);
-    }
+    if (!layout[index].expanded(4, 6).contains(x, y))
+      continue;
+    // Map by key, not by drawing position: the strip grows and shrinks with
+    // the focus, and a positional id made B open the game drawer.
+    if (hints[index].key == prompts.confirm)
+      return 0;
+    if (hints[index].key == prompts.options)
+      return 1;
+    if (hints[index].key == prompts.back)
+      return 2;
   }
   return -1;
 }
