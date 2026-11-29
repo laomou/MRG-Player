@@ -97,6 +97,14 @@ void migrateDataLayout() {
     return;
   const fs::path base = paths::fromUtf8(root);
 
+  // The card folder used to be .userdata/mrg. The pak names it explicitly for
+  // one release, and the first start after the rename moves the whole tree into
+  // the new folder before anything reads it. Do not remove the parent: that is
+  // .userdata, which the system and other apps share.
+  const std::string legacy = legacyDataRoot();
+  if (!legacy.empty())
+    mergeInto(paths::fromUtf8(legacy), base);
+
   // The library holds a managed copy of every imported ROM, so the same folder
   // names appear in all three trees and move together.
   constexpr std::array<std::string_view, 3> kManagedTrees{"library", "saves", "states"};

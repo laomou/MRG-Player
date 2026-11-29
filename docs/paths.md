@@ -3,10 +3,10 @@
 这个项目只有两种目录，界线不要糊：
 
 - **开放目录**：开在卡根上，原厂桌面（MainUI）也读它，玩家自己往里放东西。MRG 只读，唯一的例外见文末。
-- **应用数据目录**：MRG 自己的账本和存档，藏在 `.userdata/mrg/`（桌面是 SDL 的 pref path）。玩家正常不需要进来。
+- **应用数据目录**：MRG 自己的账本和存档，藏在 `.userdata/mrgplayer/`（桌面是 SDL 的 pref path）。玩家正常不需要进来。
 
 掌机上的卡根是 `/mnt/SDCARD`，由 `platforms/trimui/pak/launch.sh` 用 `MRG_CARD_ROOT` 交给程序；应用数据目录是
-`/mnt/SDCARD/.userdata/mrg`，由 `MRG_DATA_DIR` 交给程序。桌面没有卡，两个都落在数据根下，
+`/mnt/SDCARD/.userdata/mrgplayer`，由 `MRG_DATA_DIR` 交给程序。桌面没有卡，两个都落在数据根下，
 所以同一份树拷来拷去都能直接打开。
 
 ## 开放目录
@@ -61,6 +61,7 @@
 |---|---|
 | `MRG_CARD_ROOT` | 开放目录的根（掌机由 launch.sh 设成 `$SDCARD`） |
 | `MRG_DATA_DIR` | 应用数据目录 |
+| `MRG_LEGACY_DATA_DIR` | 改名前的应用数据目录，只在掌机启动脚本里设置；首次启动把旧目录并入新目录 |
 | `MRG_ROM_DIRS` | 扫描哪些 ROM 树，用 `:`（Windows `;`）分隔；相对路径按可执行文件所在目录算 |
 | `MRG_CORES_DIR` | 核心目录，设了就只找这一个 |
 
@@ -71,3 +72,6 @@
 V1 的 6 列、V2 的 10 列（没有路径）升到 V3 的 11 列，旧文件照样能读，下次保存时改写。启动时
 `src/config/DataLayout.cpp` 会把这些旧目录并进新目录：每个文件都是"目标不存在才搬"，目标已存在
 就保留新文件、旧文件原地不动，源目录空了才删。这段迁移是幂等的，可以每次启动都跑。
+
+卡上的数据目录也从 `.userdata/mrg` 改成了 `.userdata/mrgplayer`；`launch.sh` 用
+`MRG_LEGACY_DATA_DIR` 指向旧目录，第一次启动时整棵树并入新目录，旧目录空了才删除。

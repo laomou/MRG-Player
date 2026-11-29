@@ -271,14 +271,14 @@ python3 tools/qmon.py out/run/mon.sock --press x 200
 
 ## 8. 清掉上一次测试的状态
 
-镜像会被反复使用，`.userdata/mrg` 里的旧 `settings.ini` 和 `library/metadata.tsv` 会留在卡上。
+镜像会被反复使用，`.userdata/mrgplayer` 里的旧 `settings.ini` 和 `library/metadata.tsv` 会留在卡上。
 症状很像程序 bug：书架显示已经删掉的 ROM、选中框停在列表外、"NOT FOUND"、语言不是默认值。
 
 停掉 MRG 后，在 guest 里清：
 
 ```bash
 "$MRG/tools/brick-exec.py" "$EMU/out/run/shell.sock" \
-  'kill -9 $(pidof mrg-player) 2>/dev/null; rm -rf /mnt/SDCARD/.userdata/mrg/library /mnt/SDCARD/.userdata/mrg/settings.ini'
+  'kill -9 $(pidof mrg-player) 2>/dev/null; rm -rf /mnt/SDCARD/.userdata/mrgplayer/library /mnt/SDCARD/.userdata/mrgplayer/settings.ini'
 ```
 
 需要连存档一起清就再删 `saves/`、`states/`；要保留卡上的 ROM 和封面，别动 `Roms/`、`Imgs/`。

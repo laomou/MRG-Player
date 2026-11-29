@@ -120,6 +120,39 @@ int main() {
   check(readFile(data / "saves" / "FC" / "game.srm") == "save",
         "a second migration damaged the save");
 
+  // The card folder moved from .userdata/mrg to .userdata/mrgplayer. The pak
+  // names the old root for one release, and the first start after the rename
+  // moves the whole tree while leaving the shared .userdata folder alone.
+  const fs::path deviceRoot = root / ".userdata";
+  const fs::path renamed = deviceRoot / "mrgplayer";
+  const fs::path legacy = deviceRoot / "mrg";
+  writeFile(legacy / "settings.ini", "volume=42\n");
+  writeFile(legacy / "library" / "metadata.tsv", "MRG_LIBRARY_METADATA_V2\n");
+  writeFile(legacy / "saves" / "FC" / "game.srm", "save");
+  setEnvironment("MRG_DATA_DIR", renamed.string());
+  setEnvironment("MRG_LEGACY_DATA_DIR", legacy.string());
+  launcher::config::migrateDataLayout();
+  check(readFile(renamed / "settings.ini") == "volume=42\n",
+        "the old card settings file did not move to the new data folder");
+  check(fs::is_regular_file(renamed / "library" / "metadata.tsv"),
+        "the old card library did not move to the new data folder");
+  check(fs::is_regular_file(renamed / "saves" / "FC" / "game.srm"),
+        "the old card save did not move to the new data folder");
+  check(!fs::exists(legacy), "the old card data folder was left behind");
+  check(fs::exists(deviceRoot), "the migration removed the shared .userdata folder");
+
+  // A file the new folder already has wins; the old copy is left where it is.
+  writeFile(legacy / "settings.ini", "volume=7\n");
+  launcher::config::migrateDataLayout();
+  check(readFile(renamed / "settings.ini") == "volume=42\n",
+        "an old card settings file overwrote the current one");
+  check(fs::is_regular_file(legacy / "settings.ini"),
+        "an old card settings file the player still had was deleted");
+
+  setEnvironment("MRG_LEGACY_DATA_DIR", "");
+  setEnvironment("MRG_DATA_DIR", data.string());
+  fs::remove_all(deviceRoot, ec);
+
   // A file the newer build already wrote wins, and the folder it came from is
   // kept as long as it still holds something: nothing is ever overwritten.
   writeFile(data / "saves" / "MD" / "keep.srm", "current");
