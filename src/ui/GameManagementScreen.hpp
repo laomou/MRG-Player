@@ -9,7 +9,7 @@ namespace launcher::ui {
 
 enum class ManagementDialog { Menu, ConfirmRemoveRom, ConfirmDeleteSave, Info };
 
-inline constexpr int kManagementActionCount = 6;
+inline constexpr int kManagementActionCount = 4;
 
 void drawGameManagementOverlay(SDL_Renderer *renderer,
                                const library::GameEntry &entry,

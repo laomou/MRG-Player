@@ -218,9 +218,9 @@ std::string shortPadName(std::string name) {
       {"RIGHTSTICK", "RS"},
       // SDL spells the d-pad buttons DPUP/DPDOWN/DPLEFT/DPRIGHT.
       {"DPUP", "D-UP"},
-      {"DPDOWN", "D-DN"},
-      {"DPLEFT", "D-LF"},
-      {"DPRIGHT", "D-RT"},
+      {"DPDOWN", "D-DOWN"},
+      {"DPLEFT", "D-LEFT"},
+      {"DPRIGHT", "D-RIGHT"},
   };
   for (const auto &[longName, shortName] : kShortNames)
     if (name == longName)

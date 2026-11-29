@@ -154,7 +154,7 @@ int main() {
   check(launcher::config::keyBindingShortName(SDLK_DOWN) == "\xE2\x86\x93", "the down key is one arrow");
   check(launcher::config::keyBindingShortName(SDLK_RSHIFT) == "RShift", "the right shift key is abbreviated");
   check(launcher::config::controllerButtonShortPrompt(SDL_CONTROLLER_BUTTON_DPAD_RIGHT,
-                                                      launcher::config::ControllerStyle::Xbox) == "D-RT",
+                                                      launcher::config::ControllerStyle::Xbox) == "D-RIGHT",
         "the d-pad right button is abbreviated");
   check(launcher::config::controllerButtonShortPrompt(SDL_CONTROLLER_BUTTON_LEFTSTICK,
                                                       launcher::config::ControllerStyle::Xbox) == "LS",

@@ -31,23 +31,26 @@ constexpr int kCategoryCount = 8;
 // The content column starts on the same line as the home shelf: stepping into
 // the settings screen then keeps the page rhythm instead of dropping the list
 // lower and leaving the last row sitting on top of the footer.
-constexpr int kContentTop = 237;
-constexpr int kRailTop = kContentTop;
-constexpr int kRailHeight = 376;
-constexpr int kRailLabelY = kContentTop + 18;
-constexpr int kRailItemY = kContentTop + 44;
-constexpr int kContentTitleY = kContentTop + 2;
-constexpr int kContentDescriptionY = kContentTop + 34;
+constexpr int kRailTop = 144;
+constexpr int kRailHeight = 466;
+constexpr int kRailLabelY = 162;
+constexpr int kRailItemY = 192;
+constexpr int kRailItemStep = 52;
+constexpr int kContentTitleY = 146;
+constexpr int kContentDescriptionY = 182;
 
 // Geometry of the dense controller page, shared by drawing and hit testing.
-constexpr int kCompactStartY = kContentTop + 61;
-constexpr int kCompactStep = 27;
-constexpr int kRowHeight = 23;
+constexpr int kCompactStartY = 216;
+constexpr int kCompactStep = 28;
+constexpr int kRowHeight = 28;
+constexpr int kControllerTableY = 338;
+constexpr int kControllerTableStep = 29;
+constexpr int kControllerDeadZoneY = 552;
 // The page keeps its left column and its right margin; only the width between
 // them changes, so the 1280x720 desktop keeps the exact pixels it had and a
 // narrower canvas narrows the rows instead of pushing them off screen.
-constexpr int kTrackX = 373;
-constexpr int kTrackRightInset = 99;
+constexpr int kTrackX = 370;
+constexpr int kTrackRightInset = 46;
 const int kTrackWidth = kCanvasWidth - kTrackX - kTrackRightInset;
 constexpr int kFixedRowCount = 4;
 constexpr int kColumnGutter = 13;
@@ -91,27 +94,27 @@ constexpr int displaySettingAt(int row) {
 #endif
 }
 
-constexpr int kGeneralRowY = kContentTop + 64;
-constexpr int kGeneralRowStep = 67;
-constexpr int kGeneralRowHeight = 61;
+constexpr int kGeneralRowY = 222;
+constexpr int kGeneralRowStep = 80;
+constexpr int kGeneralRowHeight = 72;
 
 // The single-column pages use 92 pixel rows on a 106 pixel pitch, and the
 // installer page lists one platform per 56 pixel line.
-constexpr int kSettingRowY = 328;
-constexpr int kSettingRowStep = 85;
-constexpr int kSettingRowHeight = 74;
+constexpr int kSettingRowY = 222;
+constexpr int kSettingRowStep = 80;
+constexpr int kSettingRowHeight = 72;
 constexpr int kInstallerRowCount = 5;
 
 // The core page gives every platform one 48 pixel line on a 56 pixel pitch,
 // with the installed counter and the refresh button on the heading line. The
 // columns are fixed so the platform name, the core file, and the status never
 // wander between rows.
-constexpr int kCoreRowY = kContentTop + 80;
-constexpr int kCoreRowStep = 45;
+constexpr int kCoreRowY = 280;
+constexpr int kCoreRowStep = 48;
 constexpr int kCoreRowHeight = 38;
-constexpr int kCoreRefreshY = kContentTop - 2;
+constexpr int kCoreRefreshY = 208;
 constexpr int kCoreRefreshWidth = 117;
-constexpr int kCoreRefreshHeight = 27;
+constexpr int kCoreRefreshHeight = 34;
 constexpr int kCoreColumnOffset = 347;
 constexpr int kCoreReferenceTrackWidth = 808;
 constexpr int kCoreColumnGap = 12;
@@ -122,8 +125,8 @@ const int kCoreColumnCoreX =
     kTrackX + kTrackWidth * kCoreColumnOffset / kCoreReferenceTrackWidth;
 const int kCorePillRight = kTrackX + kTrackWidth - kCorePillInset;
 const int kCoreRefreshX = kTrackX + kTrackWidth - kCoreRefreshWidth;
-const int kFooterX = kCanvasWidth - 58;
-const int kFooterY = kCanvasHeight - 51;
+const int kFooterX = kCanvasWidth - 46;
+const int kFooterY = kCanvasHeight - 60;
 
 const LinearLayout kGeneralRows{
     {kTrackX, kGeneralRowY, kTrackWidth, kGeneralRowHeight},
@@ -134,9 +137,9 @@ const LinearLayout kSettingRows{
 const LinearLayout kCoreRows{{kTrackX, kCoreRowY, kTrackWidth, kCoreRowHeight},
                               kInstallerRowCount, kCoreRowStep - kCoreRowHeight};
 const LinearLayout kCompactRows{{kTrackX, kCompactStartY, kTrackWidth, kRowHeight},
-                                 kFixedRowCount + kBindingsPerColumn + 1,
-                                 kCompactStep - kRowHeight};
-const LinearLayout kRailRows{{73, kRailItemY, 234, 38}, kCategoryCount, 3};
+                                 kFixedRowCount, kCompactStep - kRowHeight};
+const LinearLayout kRailRows{{58, kRailItemY, 264, 40}, kCategoryCount,
+                              kRailItemStep - 40};
 const Rect kCoreRefresh{kCoreRefreshX, kCoreRefreshY,
                         kCoreRefreshWidth, kCoreRefreshHeight};
 
@@ -147,11 +150,17 @@ Rect controllerRowBounds(int row) {
     return kCompactRows.item(row);
   const int binding = row - kFixedRowCount;
   if (binding == static_cast<int>(config::kInputActionCount))
-    return kCompactRows.item(kFixedRowCount + kBindingsPerColumn);
+    return {static_cast<float>(kTrackX),
+            static_cast<float>(kControllerDeadZoneY),
+            static_cast<float>(kTrackWidth), static_cast<float>(kRowHeight)};
   const int line = binding % static_cast<int>(kBindingsPerColumn);
   const int column = binding / static_cast<int>(kBindingsPerColumn);
-  return equalColumns(kCompactRows.item(kFixedRowCount + line), 2,
-                      kColumnGutter).item(column);
+  const Rect lineBounds{static_cast<float>(kTrackX),
+                        static_cast<float>(kControllerTableY +
+                                           line * kControllerTableStep),
+                        static_cast<float>(kTrackWidth),
+                        static_cast<float>(kRowHeight)};
+  return equalColumns(lineBounds, 2, kColumnGutter).item(column);
 }
 
 TextId categoryText(int category) {
@@ -221,16 +230,26 @@ void drawCompactRow(SDL_Renderer *renderer, Rect bounds,
                      {accent.r, accent.g, accent.b, accentWashAlpha(accent)},
                      selected, focused, focusOpacity);
   const int centerY = static_cast<int>(bounds.centerY());
-  const auto columns = labelValueLayout(bounds.inset(21, 0, 16, 0),
-                                        textWidth(value, 1));
-  const std::string fittedTitle = fitText(title, columns.label.w, 1);
-  const std::string fittedValue = fitText(value, columns.value.w, 1);
-  text(renderer, columns.label.x, textCenteredY(fittedTitle, centerY, 1),
-       fittedTitle, 1,
+  // The binding values need more than half of a lane: "RShift / BACK" is a
+  // single value, not a label and a note. Give the value what it measures and
+  // keep a readable minimum for the action name on the left.
+  const Rect area = bounds.inset(21, 0, 16, 0);
+  const int labelReserve =
+      std::clamp(textWidth(title, 7) + 8, 56, 120);
+  const int maxValue = static_cast<int>(area.w) - 16 - labelReserve;
+  const int valueWidth = std::min(textWidth(value, 7), std::max(0, maxValue));
+  const Rect labelArea{area.x, area.y, area.w - 16 - valueWidth, area.h};
+  const Rect valueArea{area.right() - valueWidth, area.y,
+                       static_cast<float>(valueWidth), area.h};
+  const std::string fittedTitle = fitText(title, labelArea.w, 7);
+  const std::string fittedValue = fitText(value, valueArea.w, 7);
+  const auto columns = LabelValueLayout{labelArea, valueArea};
+  text(renderer, columns.label.x, textCenteredY(fittedTitle, centerY, 7),
+       fittedTitle, 7,
        selected || focused ? SDL_Color{255, 255, 255, 255}
                            : SDL_Color{184, 198, 216, 255});
-  const int valueX = columns.value.right() - textWidth(fittedValue, 1);
-  text(renderer, valueX, textCenteredY(fittedValue, centerY, 1), fittedValue, 1,
+  const int valueX = columns.value.right() - textWidth(fittedValue, 7);
+  text(renderer, valueX, textCenteredY(fittedValue, centerY, 7), fittedValue, 7,
        selected || focused ? accent : SDL_Color{205, 215, 226, 255});
 
 }
@@ -287,7 +306,7 @@ std::string coreDisplayName(const std::string &file) {
 }
 
 CoreRowColumns coreRowColumns(const std::string &status) {
-  const int statusWidth = textWidth(status, 1) + 26;
+  const int statusWidth = textWidth(status, 7) + 30;
   const int statusX = kCorePillRight - statusWidth;
   const int filenameWidth =
       std::max(0, statusX - kCoreColumnGap - kCoreColumnCoreX);
@@ -532,10 +551,10 @@ void drawSettings(SDL_Renderer *renderer, const AppSettings &settings,
   // drops the wordmark and starts on the same section block as the shelf and
   // the cover wall. The rail keeps its old top edge, leaving the extra air
   // under the subtitle instead of pushing the content rows down.
-  text(renderer, 58, 110, tr(TextId::System, language), 1, game.accent);
-  text(renderer, 58, 132, tr(TextId::SettingsTitle, language), 3,
+  text(renderer, 58, 28, tr(TextId::System, language), 1, game.accent);
+  text(renderer, 58, 52, tr(TextId::SettingsTitle, language), 3,
        {255, 255, 255, 255});
-  text(renderer, 58, 170, tr(TextId::SettingsSubtitle, language), 1,
+  text(renderer, 58, 90, tr(TextId::SettingsSubtitle, language), 1,
        {173, 190, 207, 255});
 
   rounded(renderer, 58, static_cast<float>(kRailTop), 264,
@@ -551,7 +570,7 @@ void drawSettings(SDL_Renderer *renderer, const AppSettings &settings,
                         accentWashAlpha(game.accent)},
                        i == category, i == category && railRing, focusOpacity);
     const std::string label = tr(categoryText(i), language);
-    text(renderer, 93, textCenteredY(label, y + 19, 2), label, 2,
+    text(renderer, 82, textCenteredY(label, y + 20, 2), label, 2,
          i == category ? SDL_Color{255, 255, 255, 255}
                        : SDL_Color{165, 183, 199, 255});
   }
@@ -720,7 +739,7 @@ void drawSettings(SDL_Renderer *renderer, const AppSettings &settings,
     // keyboard answers to it, so a pad with no such key gets no hint at all.
     if (prompts.source.fromKeyboard())
       drawHintRow(renderer, static_cast<float>(kTrackX + kTrackWidth),
-                  static_cast<float>(kContentDescriptionY),
+                  static_cast<float>(588),
                   {{tr(TextId::ResetBindingsHint, language), "R", false}},
                   game.accent);
   } else if (category == 5) {
@@ -760,7 +779,7 @@ void drawSettings(SDL_Renderer *renderer, const AppSettings &settings,
       // readable at a glance.
       const int platformWidth = kCoreColumnCoreX - kColumnGutter - (kTrackX + 22);
       const int platformScale =
-          textWidth(entry.platform, 2) <= platformWidth ? 2 : 1;
+          textWidth(entry.platform, 7) <= platformWidth ? 7 : 1;
       const std::string platformText =
           fitText(entry.platform, platformWidth, platformScale);
       text(renderer, kTrackX + 22,
@@ -770,19 +789,19 @@ void drawSettings(SDL_Renderer *renderer, const AppSettings &settings,
                     : SDL_Color{232, 238, 246, 255});
       const CoreRowColumns columns = coreRowColumns(entry.status);
       const std::string fittedCore =
-          fitText(coreDisplayName(entry.core), static_cast<int>(columns.filename.w), 1);
+          fitText(coreDisplayName(entry.core), static_cast<int>(columns.filename.w), 7);
       text(renderer, static_cast<int>(columns.filename.x),
-           textCenteredY(fittedCore, centerY, 1), fittedCore, 1,
+           textCenteredY(fittedCore, centerY, 7), fittedCore, 7,
            {176, 193, 211, 255});
-      rounded(renderer, columns.status.x, static_cast<float>(y + 4),
-              columns.status.w, 30.0f, 15.0f,
+      rounded(renderer, columns.status.x, static_cast<float>(y + 2),
+              columns.status.w, 34.0f, 17.0f,
               entry.installed
                   ? SDL_Color{game.accent.r, game.accent.g, game.accent.b, 70}
                   : SDL_Color{26, 40, 60, 180});
       // The pill is centred on the row, so the label has to be too; it used to
       // sit five pixels low and read as if the pill were off its row.
-      text(renderer, static_cast<int>(columns.status.x) + 13,
-           textCenteredY(entry.status, centerY, 1), entry.status, 1,
+      text(renderer, static_cast<int>(columns.status.x) + 15,
+           textCenteredY(entry.status, centerY, 7), entry.status, 7,
            entry.installed ? game.accent
                            : SDL_Color{150, 168, 188, 255});
     }

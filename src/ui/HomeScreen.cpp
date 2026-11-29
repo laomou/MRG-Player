@@ -9,6 +9,7 @@
 #include "game/GamePlatform.hpp"
 #include "i18n/Localization.hpp"
 #include "model/Game.hpp"
+#include "ui/Dialog.hpp"
 #include "ui/Primitives.hpp"
 
 namespace launcher::ui {
@@ -38,12 +39,14 @@ const char *platformBadge(game::GamePlatform platform) {
   return "?";
 }
 
-constexpr float kMaximumCardWidth = 181.0f;
-// The shelf is one row of four cards. A page is exactly those four cells, so
-// the selection can travel left/right and page by four without ever showing a
-// partly cut card at the edge.
+constexpr float kMaximumCardWidth = 199.0f;
+// One row of cards. The first screen shows four whole cards and the beginning
+// of the fifth, so the shelf reads as a continuous strip instead of a page.
 constexpr int kHomeRows = 1;
 constexpr int kHomePageSize = kHomeColumns * kHomeRows;
+// The shelf keeps ten game positions; the More tile follows them, so a large
+// library still opens the cover wall from a predictable place.
+constexpr int kHomeMaxCards = 10;
 
 // The shelf reads its margins from the canvas edges and its footer stack from
 // the bottom edge. The same numbers copied into a 4:3 canvas would only fit by
@@ -87,38 +90,35 @@ HomeLayout homeLayout() {
   layout.centerX = width * 0.5f;
   // 46 of 1024: the same margin the design uses for the grid and the section
   // heading, so the footer line and the cards share one left edge.
-  layout.marginX = std::round(width * (46.0f / 1024.0f));
+  layout.marginX = std::round(width * (58.0f / 1024.0f));
   layout.brandX = layout.marginX;
   layout.brandY = 16.0f;
-  layout.brandTitleY = 13.0f;
+  layout.brandTitleY = 12.0f;
   layout.brandSubtitleY = 49.0f;
   layout.headerY = 16.0f;
   layout.headerHeight = 46.0f;
-  layout.sectionLabelY = std::round(height * (110.0f / 768.0f));
-  layout.sectionTitleY = std::round(height * (132.0f / 768.0f));
-  layout.sectionSubtitleY = std::round(height * (170.0f / 768.0f));
+  layout.sectionLabelY = std::round(height * (76.0f / 768.0f));
+  layout.sectionTitleY = std::round(height * (98.0f / 768.0f));
+  layout.sectionSubtitleY = std::round(height * (136.0f / 768.0f));
   layout.gridGap = std::round(width * (9.0f / 1024.0f));
   layout.rowLeft = layout.marginX;
   layout.rowRight = width - layout.marginX;
   layout.gridX = layout.rowLeft;
   layout.gridRight = layout.rowRight;
-  layout.cardWidth =
-      (layout.gridRight - layout.gridX -
-       static_cast<float>(kHomeColumns - 1) * layout.gridGap) /
-      static_cast<float>(kHomeColumns);
-  // The shelf keeps the design's portrait card ratio. A single row starts right
-  // under the heading, so the page does not open with a band of empty canvas.
-  layout.cardHeight = layout.cardWidth * (251.0f / 181.0f);
-  layout.gridTop = layout.sectionSubtitleY + 50.0f;
+  // The design pins one card at 199 x 276 on the 1024 canvas; the fifth starts
+  // at 890 and is deliberately cut by the screen edge.
+  layout.cardWidth = std::round(width * (199.0f / 1024.0f));
+  layout.cardHeight = std::round(layout.cardWidth * (276.0f / 199.0f));
+  layout.gridTop = std::round(height * (220.0f / 768.0f));
   layout.footerRight = layout.rowRight;
   // The footer stack is measured up from the bottom edge; the selected game
   // and its play time share the line above the divider, like the design.
-  layout.footerY = height - 46.0f;
-  layout.dividerY = height - 66.0f;
-  layout.captionY = height - 90.0f;
+  layout.footerY = height - 60.0f;
+  layout.dividerY = height - 78.0f;
+  layout.captionY = height - 132.0f;
   layout.playTimeY = layout.captionY;
   layout.captionWidth =
-      std::min(608.0f, layout.rowRight - layout.rowLeft);
+      std::min(920.0f, layout.rowRight - layout.rowLeft);
   layout.toastWidth = std::min(506.0f, layout.rowRight - layout.rowLeft);
   layout.toastX = layout.centerX - layout.toastWidth * 0.5f;
   return layout;
@@ -325,23 +325,6 @@ void drawMoreTile(SDL_Renderer *renderer, const CardBox &box, bool selected,
   }
 }
 
-// The quit confirmation is centred on the canvas so it covers the shelf no
-// matter which part of it has focus. It narrows with the canvas instead of
-// running off it, and the buttons follow from the same bounds. The body gets a
-// real box of its own: the buttons start low enough that the sentence never
-// runs into them.
-ConfirmLayout quitLayout() {
-  const float width =
-      std::min(608.0f, static_cast<float>(kCanvasWidth) - 96.0f);
-  // Just the heading, one line of body text and the two buttons: the dialog no
-  // longer carries a key legend underneath, so the box ends below the buttons.
-  constexpr float height = 240.0f;
-  return confirmLayout({(static_cast<float>(kCanvasWidth) - width) * 0.5f,
-                        (static_cast<float>(kCanvasHeight) - height) * 0.5f,
-                        width, height},
-                       158, 80, 96, 16);
-}
-
 // The keys the shelf answers to, written as a legend rather than a row of
 // buttons: the cards stay the only thing the direction keys act on, so the
 // strip never takes focus and the pointer never has to aim at a word. One word
@@ -413,13 +396,10 @@ void drawHome(SDL_Renderer *renderer, int selectedGame, Uint64 toastUntil, std::
           : nullptr;
   const HomeLayout layout = homeLayout();
   drawBackground(renderer, style, wallpaper);
-  rounded(renderer, layout.brandX, layout.brandY, 4, 26, 2, style.accent);
+  rounded(renderer, layout.brandX, layout.brandY, 4, 22, 2, style.accent);
   text(renderer, static_cast<int>(layout.brandX) + 16,
-       static_cast<int>(layout.brandTitleY), "MRG PLAYER", 3,
+       static_cast<int>(layout.brandTitleY), "MRG PLAYER", 6,
        {255, 255, 255, 255});
-  text(renderer, static_cast<int>(layout.brandX) + 16,
-       static_cast<int>(layout.brandSubtitleY), "RETRO GAMES. TIMELESS PLAY.",
-       1, {167, 184, 207, 255});
   const std::size_t libraryCount = gameLibrary.entries().size();
   const SDL_FRect libraryPill = pillRect(layout, false, language, libraryCount);
   const SDL_FRect settingsPill = pillRect(layout, true, language, libraryCount);
@@ -485,10 +465,13 @@ void drawHome(SDL_Renderer *renderer, int selectedGame, Uint64 toastUntil, std::
   // More tile takes the first free cell when there is one.
   const int pageCount = std::max(1, (cellCount + kHomePageSize - 1) / kHomePageSize);
   const int page = std::clamp(selectedGame / kHomePageSize, 0, pageCount - 1);
+  // The clip runs to the screen edge, not to the right margin, because the
+  // fifth card is meant to be cut in half by the panel edge.
   const SDL_Rect gridClip{
       static_cast<int>(layout.gridX - layout.gridGap * 0.5f),
       static_cast<int>(layout.gridTop - layout.gridGap),
-      static_cast<int>(layout.gridRight - layout.gridX + layout.gridGap),
+      kCanvasWidth - static_cast<int>(layout.gridX) +
+          static_cast<int>(layout.gridGap),
       static_cast<int>(layout.cardHeight + layout.gridGap * 2.0f)};
   SDL_RenderSetClipRect(renderer, &gridClip);
   for (int slot = 0; slot < kHomePageSize; ++slot) {
@@ -506,6 +489,22 @@ void drawHome(SDL_Renderer *renderer, int selectedGame, Uint64 toastUntil, std::
             : nullptr;
     drawCard(renderer, box, selected, selected && cardsFocused, focusOpacity,
              accent, entry, covers);
+  }
+  // The next page begins one card past the four cells; drawing its first cell
+  // here is the half card that tells the player the shelf continues.
+  const int peekIndex = (page + 1) * kHomePageSize;
+  if (peekIndex < cellCount) {
+    const CardBox peek = gridCardBox(layout, kHomePageSize, false);
+    if (peekIndex == moreSlot) {
+      drawMoreTile(renderer, peek, false, false, focusOpacity, accent, language);
+    } else {
+      const library::GameEntry *peekEntry =
+          peekIndex < static_cast<int>(gameLibrary.entries().size())
+              ? &gameLibrary.entries()[static_cast<std::size_t>(peekIndex)]
+              : nullptr;
+      drawCard(renderer, peek, false, false, focusOpacity, accent, peekEntry,
+               covers);
+    }
   }
   SDL_RenderSetClipRect(renderer, nullptr);
 
@@ -533,15 +532,6 @@ void drawHome(SDL_Renderer *renderer, int selectedGame, Uint64 toastUntil, std::
          static_cast<int>(layout.playTimeY), detail, 1,
          {232, 236, 244, 255});
   }
-  if (pageCount > 1 && !toastVisible) {
-    const std::string pageLabel =
-        std::to_string(page + 1) + " / " + std::to_string(pageCount);
-    text(renderer,
-         static_cast<int>(layout.rowRight) - textWidth(pageLabel, 1),
-         static_cast<int>(layout.captionY) - 20, pageLabel, 1,
-         {191, 201, 220, 255});
-  }
-
   // The shelf is the only screen with a legend of its own; the management
   // drawer covers it, so the caller can turn it off. Nothing here takes focus,
   // so the row is always drawn idle.
@@ -565,23 +555,23 @@ void drawHome(SDL_Renderer *renderer, int selectedGame, Uint64 toastUntil, std::
 
 int homeMoreSlot(const library::GameLibrary &library) {
   const std::size_t count = library.entries().size();
-  // An empty library still needs the tile: it is the only way to say why the
-  // page is blank. A library that ends exactly on a page boundary has nothing
-  // behind the grid, so no tile is drawn.
-  if (count == 0)
-    return 0;
-  if (count <= static_cast<std::size_t>(kHomePageSize) ||
-      count % static_cast<std::size_t>(kHomePageSize) == 0)
+  // The first ten games fill fixed shelf positions. Only a library that spills
+  // past them grows the More tile, which is the eleventh position.
+  if (count <= static_cast<std::size_t>(kHomeMaxCards))
     return -1;
-  return static_cast<int>(count);
+  return kHomeMaxCards;
 }
 
 int homeSlotCount(const library::GameLibrary &library) {
   const int count = static_cast<int>(library.entries().size());
   const int moreSlot = homeMoreSlot(library);
+  // The shelf itself stops at the tenth game; everything after it lives on the
+  // cover wall, so the More tile is the last position rather than an extra one.
+  if (moreSlot >= 0)
+    return moreSlot + 1;
   // Always expose one full page so empty cells are still part of the page
-  // shape; the optional More tile follows the last game.
-  return std::max(kHomePageSize, count + (moreSlot >= 0 ? 1 : 0));
+  // shape.
+  return std::max(kHomePageSize, count);
 }
 
 std::vector<std::size_t> recentOrder(const library::GameLibrary &library) {
@@ -632,8 +622,8 @@ MoreLayout moreLayout() {
   // covers fit per page instead of fifteen.
   layout.marginX = std::round(width * (46.0f / 1024.0f));
   layout.rowRight = width - layout.marginX;
-  layout.gridTop = std::round(height * (220.0f / 768.0f));
-  layout.gridBottom = std::round(height * (660.0f / 768.0f));
+  layout.gridTop = std::round(height * (156.0f / 768.0f));
+  layout.gridBottom = std::round(height * (612.0f / 768.0f));
   layout.gap = std::round(width * (9.0f / 1024.0f));
   layout.gapY = std::round(height * (13.0f / 768.0f));
   layout.columns = 5;
@@ -714,21 +704,26 @@ void drawMoreGames(SDL_Renderer *renderer,
   // covers start high and the page keeps its height for the grid.
   drawBackground(renderer, style, nullptr, /*scene=*/false);
 
-  text(renderer, static_cast<int>(layout.marginX), 110,
+  text(renderer, static_cast<int>(layout.marginX),
+       static_cast<int>(std::round(kCanvasHeight * 28.0f / 768.0f)),
        tr(TextId::GameLibrary, language), 1, accent);
-  text(renderer, static_cast<int>(layout.marginX), 132,
+  text(renderer, static_cast<int>(layout.marginX),
+       static_cast<int>(std::round(kCanvasHeight * 52.0f / 768.0f)),
        tr(TextId::MoreTitle, language), 3, {255, 255, 255, 255});
-  text(renderer, static_cast<int>(layout.marginX), 170,
+  text(renderer, static_cast<int>(layout.marginX),
+       static_cast<int>(std::round(kCanvasHeight * 90.0f / 768.0f)),
        tr(TextId::MoreSubtitle, language), 1, {191, 201, 220, 255});
 
   const std::string sortLabel = tr(TextId::MoreSort, language);
   text(renderer,
-       static_cast<int>(layout.rowRight) - textWidth(sortLabel, 1), 110,
+       static_cast<int>(layout.rowRight) - textWidth(sortLabel, 1),
+       static_cast<int>(std::round(kCanvasHeight * 28.0f / 768.0f)),
        sortLabel, 1, {191, 201, 220, 255});
   const std::string pageLabel =
       std::to_string(page + 1) + " / " + std::to_string(pageCount);
   text(renderer,
-       static_cast<int>(layout.rowRight) - textWidth(pageLabel, 1), 136,
+       static_cast<int>(layout.rowRight) - textWidth(pageLabel, 1),
+       static_cast<int>(std::round(kCanvasHeight * 52.0f / 768.0f)),
        pageLabel, 1, {191, 201, 220, 255});
 
   // The grid slides by rows, so both the page above and the page below stay
@@ -784,8 +779,8 @@ void drawMoreGames(SDL_Renderer *renderer,
       centeredGlyph(renderer, static_cast<int>(box.x + box.w * 0.5f),
                     static_cast<int>(box.y + box.h - 12.0f * unit - 14.0f),
                     fitText(entry.title,
-                            static_cast<int>(box.w - 24.0f * unit), 2),
-                    2, {255, 255, 255, 245});
+                            static_cast<int>(box.w - 24.0f * unit), 6),
+                    6, {255, 255, 255, 245});
       if (slot == cursor)
         drawFocusRing(renderer, box.x, box.y, box.w, box.h, radius,
                       focusOpacity);
@@ -808,7 +803,7 @@ void drawMoreGames(SDL_Renderer *renderer,
   // The one line under the grid says which game the ring is on: the covers are
   // unlabelled by design, so the page names the selection instead of printing a
   // caption under every card.
-  const float dividerY = static_cast<float>(kCanvasHeight) - 52.0f;
+  const float dividerY = static_cast<float>(kCanvasHeight) - 78.0f;
   if (count > 0) {
     const library::GameEntry &selected =
         gameLibrary.entries()[order[static_cast<std::size_t>(cursor)]];
@@ -820,7 +815,7 @@ void drawMoreGames(SDL_Renderer *renderer,
         layout.rowRight - layout.marginX - playWidth - 28.0f);
     // One line, both ends: the title takes the space the play time leaves, so
     // neither runs into the divider under it.
-    const int titleY = static_cast<int>(dividerY) - 42;
+    const int titleY = static_cast<int>(dividerY) - 54;
     text(renderer, static_cast<int>(layout.marginX), titleY,
          fitText(selected.title, titleRoom, 3), 3, accent);
     text(renderer,
@@ -836,7 +831,7 @@ void drawMoreGames(SDL_Renderer *renderer,
   hints.push_back(
       {tr(TextId::ConfirmControl, language), prompts.confirm, true});
   drawActionRow(renderer, layout.rowRight,
-                static_cast<float>(kCanvasHeight) - 34.0f, hints);
+                static_cast<float>(kCanvasHeight) - 60.0f, hints);
 }
 
 bool libraryPillVisible() {
@@ -915,19 +910,14 @@ float homeRowTarget(int selectedGame, int count) {
 void drawQuitConfirm(SDL_Renderer *renderer, int choice,
                      i18n::Language language, SDL_Color accent) {
   using i18n::TextId;
-  const ConfirmLayout layout = quitLayout();
-  drawConfirmFrame(renderer, layout, tr(TextId::QuitConfirmTitle, language),
-                   tr(TextId::QuitConfirmBody, language), accent, 160);
-  drawChoiceButtons(renderer, layout.buttons,
-                    {tr(TextId::Cancel, language), tr(TextId::Quit, language)},
-                    choice, accent);
-  // A dialog is just its two buttons: cancel on the left, confirm on the right,
-  // and no key glyphs underneath. Repeating the keys here would label the same
-  // action twice and crowd a box that is narrow by design.
+  drawDialog(renderer, dialogLayout(), tr(TextId::QuitConfirmTitle, language),
+             tr(TextId::QuitConfirmBody, language),
+             {tr(TextId::Cancel, language), tr(TextId::Quit, language)}, choice,
+             accent);
 }
 
 int quitConfirmChoiceAt(float x, float y) {
-  return quitLayout().buttons.hit(x, y);
+  return dialogChoiceAt(dialogLayout(), x, y);
 }
 
 void moveSelection(int &selectedGame, int direction, int count) {

@@ -106,7 +106,7 @@ constexpr Entry kText[]{
     {"VIEW THE ROM PATH AND SAVE STATUS", "查看 ROM 路径和存档状态"},
     {"CANCEL", "取消"},
     {"QUIT MRG PLAYER?", "退出 MRG PLAYER？"},
-    {"YOUR LIBRARY AND SAVES STAY ON THE CARD", "游戏库和存档都会保留"},
+    {"YOUR LIBRARY AND SAVES STAY ON THE CARD", "游戏库和存档都会保留在卡上"},
     {"ROM FILE", "ROM 文件"},
     {"SAVE DATA", "保存数据"},
     {"AVAILABLE", "存在"},
@@ -115,7 +115,8 @@ constexpr Entry kText[]{
     {"REMOVE FROM THE GAME LIBRARY?", "从游戏库移除？"},
     {"DELETE SAVE DATA?", "删除保存数据？"},
     {"ONLY THE LIBRARY ENTRY IS REMOVED", "只会移除游戏库中的记录"},
-    {"THIS GAME SAVE DATA WILL BE DELETED", "将删除该游戏的保存数据"},
+    {"ONLY THIS GAME'S SAVE IS DELETED; THE ROM STAYS.",
+     "只会删除这个游戏的存档，ROM 会保留。"},
     {"FILE", "文件"},
     {"SAVE DATA WILL NOT BE DELETED", "保存数据不会被删除"},
     {"THE ROM STAYS ON THE CARD", "ROM 会留在卡上"},
@@ -140,6 +141,7 @@ constexpr Entry kText[]{
     {"RESET CONSOLE", "复位主机"},
     {"POWER CYCLE", "断电重启"},
     {"RETURN HOME", "返回主页"},
+    {"RETURN TO LIBRARY", "返回游戏库"},
     {"STATE SLOT", "存档槽位"},
     {"EMPTY", "空"},
     {"AVAILABLE", "已有存档"},
@@ -237,7 +239,8 @@ constexpr Entry kText[]{
     {"MORE GAMES", "更多内容"},
     {"ALL COVERS", "全部封面"},
     {"BY RECENT PLAY", "按最近游玩"},
-    {"NO NETWORK; COVERS SKIPPED", "离线，已跳过封面下载"}};
+    {"NO NETWORK; COVERS SKIPPED", "离线，已跳过封面下载"},
+    {"DELETE", "删除"}};
 static_assert(std::size(kText) == static_cast<std::size_t>(TextId::Count));
 } // namespace
 
