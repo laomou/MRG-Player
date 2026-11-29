@@ -15,6 +15,7 @@
 #include <iomanip>
 #include <sstream>
 #include <system_error>
+#include <utility>
 
 #include <libretro.h>
 
@@ -102,11 +103,13 @@ bool coreNeedsStagedRomPath(const std::string &path) {
 }
 
 bool stageRomFile(const std::vector<std::uint8_t> &bytes,
-                  const std::string &sourcePath, std::string &stagedPath,
+                  const std::string &contentName, std::string &stagedPath,
                   std::string &error) {
   const std::string hash = util::sha256Hex(bytes.data(), bytes.size());
+  // A zip gives the core the name of the ROM inside, so a NES core sees .nes
+  // instead of the .zip it cannot open.
   const std::string extension =
-      paths::toUtf8(paths::fromUtf8(sourcePath).extension());
+      paths::toUtf8(paths::fromUtf8(contentName).extension());
   const fs::path cache = paths::fromUtf8(
       config::dataSubdirectory("rom-cache", ""));
   const fs::path target = cache / (hash.substr(0, 16) + extension);
@@ -160,10 +163,17 @@ LibretroRuntime::~LibretroRuntime() { stop(); }
 bool LibretroRuntime::load(const library::GameEntry &game, SDL_Renderer *renderer, int volume) {
   stop();
   error_.clear();
-  if (!readFile(game.filePath, romBytes_)) {
-    error_ = "Cannot read game file: " + game.filePath;
+  game::GameContent content;
+  std::string contentError;
+  if (!game::readGameContent(game.filePath, game.platform, content,
+                             contentError)) {
+    error_ = contentError.empty()
+                 ? "Cannot read game file: " + game.filePath
+                 : contentError;
     return false;
   }
+  romBytes_ = std::move(content.bytes);
+  const std::string contentName = content.name;
   const std::string corePath = findCore(game.platform);
   if (corePath.empty()) {
     error_ = "No libretro core is installed for " + std::string(game::platformDescriptor(game.platform).displayName);
@@ -212,10 +222,16 @@ bool LibretroRuntime::load(const library::GameEntry &game, SDL_Renderer *rendere
   core_.init();
   core_.attachCallbacks();
   romLoadPath_ = game.filePath;
-  if (coreNeedsStagedRomPath(romLoadPath_) &&
-      !stageRomFile(romBytes_, game.filePath, stagedRomPath_, error_)) {
-    stop();
-    return false;
+  // A zip always needs a staged copy: even when the core reads bytes through
+  // the data pointer, it names its save and options from the path, and the name
+  // has to carry the inner ROM's extension. A plain non-ASCII name needs the
+  // copy for the same reason on Windows.
+  if (game::isZipArchive(game.filePath) ||
+      coreNeedsStagedRomPath(romLoadPath_)) {
+    if (!stageRomFile(romBytes_, contentName, stagedRomPath_, error_)) {
+      stop();
+      return false;
+    }
   }
   if (!stagedRomPath_.empty())
     romLoadPath_ = stagedRomPath_;

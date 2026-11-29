@@ -1,9 +1,10 @@
 #!/bin/sh
 # MRG Player - TrimUI Brick Pro launcher.
 #
-# Copy this whole directory into /SDCARD/Apps/ so the layout is
-# /SDCARD/Apps/MRG.pak/config.json. The card is FAT32/exFAT, so nothing here
-# needs an executable bit (or survives one).
+# Copy this whole directory into /SDCARD/Apps/ under any name ending in .pak;
+# the folder does not have to be MRG.pak because the forwarders find it by the
+# package id in config.json. The card is FAT32/exFAT, so nothing here needs an
+# executable bit (or survives one).
 
 progdir=$(cd "$(dirname "$0")" && pwd)
 SDCARD=${SDCARD_PATH:-/mnt/SDCARD}

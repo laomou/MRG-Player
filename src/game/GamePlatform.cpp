@@ -4,10 +4,16 @@
 #include <array>
 #include <cctype>
 #include <cstdint>
+#include <cstring>
+#include <exception>
 #include <filesystem>
 #include <fstream>
+#include <string_view>
+#include <system_error>
+#include <vector>
 
 #include "util/Utf8Path.hpp"
+#include "util/ZipArchive.hpp"
 
 namespace launcher::game {
 namespace {
@@ -76,9 +82,9 @@ constexpr std::array<std::string_view, 7> kDocumentationStems{{
 // game sits. Being inside the folder is not enough to make one playable, so
 // these extensions are refused before the folder gets a say: an index imported
 // as a game would be launched with the wrong core and fail.
-constexpr std::array<std::string_view, 22> kDataFileExtensions{{
+constexpr std::array<std::string_view, 21> kDataFileExtensions{{
     ".db",  ".sqlite", ".json", ".xml",  ".txt", ".ini", ".cfg", ".log", ".sav", ".srm", ".state",
-    ".bmp", ".png",    ".jpg",  ".jpeg", ".gif", ".mp3", ".wav", ".mp4", ".zip", ".7z",  ".rar",
+    ".bmp", ".png",    ".jpg",  ".jpeg", ".gif", ".mp3", ".wav", ".mp4", ".7z",  ".rar",
 }};
 
 std::string lowerAscii(std::string value) {
@@ -117,6 +123,112 @@ GamePlatform platformForDirectoryName(std::string_view name) {
     }
   }
   return GamePlatform::Unknown;
+}
+
+bool isArchiveMetadata(const fs::path &path) {
+  const std::string filename = lowerAscii(paths::toUtf8(path.filename()));
+  if (filename.rfind("._", 0) == 0)
+    return true;
+  for (const fs::path &part : path) {
+    if (lowerAscii(paths::toUtf8(part)) == "__macosx")
+      return true;
+  }
+  return false;
+}
+
+// The platform named by one file inside an archive. Directories, the resource
+// fork files macOS adds, readmes and the launcher's own cache files are not
+// candidates; everything else leans on the same extension table as a loose ROM.
+bool platformForArchiveEntry(const fs::path &path, GamePlatform &platform) {
+  if (path.filename().empty() || isArchiveMetadata(path))
+    return false;
+  if (isDocumentation(path) || isDataFile(path))
+    return false;
+  if (lowerAscii(paths::toUtf8(path.extension())) == ".zip")
+    return false;
+  const GamePlatform candidate = platformFromExtension(paths::toUtf8(path));
+  if (candidate == GamePlatform::Unknown)
+    return false;
+  platform = candidate;
+  return true;
+}
+
+// A zip loose on the card has no folder to name its system, so the archive must
+// agree with itself. A zip inside Roms/FC instead only has to contain a NES ROM;
+// mixed files are common in hand-made sets.
+bool platformForArchive(const util::ZipArchive &archive, GamePlatform &platform) {
+  bool sawKnown = false;
+  bool sawConflicting = false;
+  GamePlatform only = GamePlatform::Unknown;
+  for (const util::ZipEntry &entry : archive.entries()) {
+    if (entry.isDirectory())
+      continue;
+    GamePlatform candidate = GamePlatform::Unknown;
+    if (!platformForArchiveEntry(paths::fromUtf8(entry.name), candidate))
+      continue;
+    sawKnown = true;
+    if (platform != GamePlatform::Unknown) {
+      if (candidate == platform)
+        return true;
+      continue;
+    }
+    if (only == GamePlatform::Unknown) {
+      only = candidate;
+    } else if (only != candidate) {
+      sawConflicting = true;
+    }
+  }
+  if (platform != GamePlatform::Unknown)
+    return false;
+  if (!sawKnown || sawConflicting)
+    return false;
+  platform = only;
+  return true;
+}
+
+bool readFileBytes(const fs::path &path, std::uintmax_t maximum,
+                   std::vector<std::uint8_t> &bytes, std::string &error) {
+  std::error_code ec;
+  const std::uintmax_t size = fs::file_size(path, ec);
+  if (ec) {
+    error = "Cannot read game file size: " + ec.message();
+    return false;
+  }
+  if (size == 0) {
+    error = "The game file is empty";
+    return false;
+  }
+  if (size > maximum) {
+    error = "Game file exceeds the 64 MiB import limit";
+    return false;
+  }
+  std::ifstream input(path, std::ios::binary);
+  if (!input) {
+    error = "Cannot open game file";
+    return false;
+  }
+  bytes.resize(static_cast<std::size_t>(size));
+  input.read(reinterpret_cast<char *>(bytes.data()),
+             static_cast<std::streamsize>(bytes.size()));
+  if (!input) {
+    error = "Cannot read game file";
+    return false;
+  }
+  return true;
+}
+
+const util::ZipEntry *archiveEntryFor(const util::ZipArchive &archive,
+                                      GamePlatform platform) {
+  for (const util::ZipEntry &entry : archive.entries()) {
+    if (entry.isDirectory())
+      continue;
+    GamePlatform candidate = GamePlatform::Unknown;
+    if (!platformForArchiveEntry(paths::fromUtf8(entry.name), candidate))
+      continue;
+    if (candidate == platform)
+      return &entry;
+  }
+  return nullptr;
 }
 
 } // namespace
@@ -171,15 +283,111 @@ GamePlatform detectPlatform(const std::string &path) noexcept {
   const GamePlatform fromDirectory = platformFromDirectory(path);
   if (fromDirectory != GamePlatform::Unknown)
     return fromDirectory;
+  if (isZipArchive(path)) {
+    try {
+      util::ZipArchive archive;
+      std::string error;
+      if (archive.open(path, error)) {
+        GamePlatform fromArchive = GamePlatform::Unknown;
+        if (platformForArchive(archive, fromArchive))
+          return fromArchive;
+      }
+    } catch (...) {
+      // A damaged archive must not take the scan down with it.
+    }
+  }
   return platformFromExtension(path);
+}
+
+bool isZipArchive(const std::string &path) noexcept {
+  try {
+    return lowerAscii(paths::toUtf8(paths::fromUtf8(path).extension())) == ".zip";
+  } catch (...) {
+    return false;
+  }
 }
 
 std::vector<std::string> gameExtensions() {
   std::vector<std::string> extensions;
-  extensions.reserve(kExtensions.size());
+  extensions.reserve(kExtensions.size() + 1);
   for (const ExtensionMap &entry : kExtensions)
     extensions.emplace_back(entry.extension.substr(1));
+  extensions.emplace_back("zip");
   return extensions;
+}
+
+bool validateGameContent(GamePlatform platform, const GameContent &content,
+                         std::string &error) {
+  error.clear();
+  if (platformDescriptor(platform).platform == GamePlatform::Unknown) {
+    error = "No installed runtime supports this game format";
+    return false;
+  }
+  if (content.bytes.empty()) {
+    error = "The game file is empty";
+    return false;
+  }
+  if (content.bytes.size() > kMaximumGameSize) {
+    error = "Game file exceeds the 64 MiB import limit";
+    return false;
+  }
+
+  // Only the NES header carries a magic number the importer can check. The
+  // libretro cores validate their own formats when the game is loaded.
+  if (platform != GamePlatform::Nes)
+    return true;
+
+  if (content.bytes.size() < 16) {
+    error = "ROM is smaller than the iNES header";
+    return false;
+  }
+  if (std::memcmp(content.bytes.data(), "NES\x1a", 4) != 0) {
+    error = "File does not contain an iNES header";
+    return false;
+  }
+  return true;
+}
+
+bool readGameContent(const std::string &path, GamePlatform platform,
+                     GameContent &content, std::string &error) {
+  error.clear();
+  content.bytes.clear();
+  content.name.clear();
+  if (platformDescriptor(platform).platform == GamePlatform::Unknown) {
+    error = "No installed runtime supports this game format";
+    return false;
+  }
+
+  try {
+    if (isZipArchive(path)) {
+      util::ZipArchive archive;
+      if (!archive.open(path, error))
+        return false;
+      const util::ZipEntry *entry = archiveEntryFor(archive, platform);
+      if (entry == nullptr) {
+        error = "The archive does not contain a " +
+                std::string(platformDescriptor(platform).displayName) + " ROM";
+        return false;
+      }
+      if (!archive.extract(*entry, content.bytes,
+                           static_cast<std::size_t>(kMaximumGameSize), error))
+        return false;
+      content.name = entry->name;
+      return true;
+    }
+
+    if (!readFileBytes(paths::fromUtf8(path), kMaximumGameSize, content.bytes,
+                       error))
+      return false;
+    content.name = paths::toUtf8(paths::fromUtf8(path).filename());
+    return true;
+  } catch (const std::exception &exception) {
+    error = exception.what();
+    return false;
+  } catch (...) {
+    error = "Cannot read the game file";
+    return false;
+  }
 }
 
 bool validateGameFile(GamePlatform platform, const std::string &path, std::string &error) {
@@ -187,6 +395,14 @@ bool validateGameFile(GamePlatform platform, const std::string &path, std::strin
   if (platformDescriptor(platform).platform == GamePlatform::Unknown) {
     error = "No installed runtime supports this game format";
     return false;
+  }
+
+  // A compressed game has to be opened to know whether it holds the ROM its
+  // name promises. A plain file stays a cheap size check on every refresh.
+  if (isZipArchive(path)) {
+    GameContent content;
+    return readGameContent(path, platform, content, error) &&
+           validateGameContent(platform, content, error);
   }
 
   const fs::path gamePath = paths::fromUtf8(path);
@@ -200,9 +416,11 @@ bool validateGameFile(GamePlatform platform, const std::string &path, std::strin
     error = "Game file exceeds the 64 MiB import limit";
     return false;
   }
+  if (size == 0) {
+    error = "The game file is empty";
+    return false;
+  }
 
-  // Only the NES header carries a magic number the importer can check. The
-  // libretro cores validate their own formats when the game is loaded.
   if (platform != GamePlatform::Nes)
     return true;
 

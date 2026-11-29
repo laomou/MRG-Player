@@ -299,10 +299,15 @@ tr "\0" " " < /proc/$(pidof ra64.trimui)/cmdline
 ```sh
 #!/bin/sh
 SDCARD=${SDCARD_PATH:-/mnt/SDCARD}
-exec "$SDCARD/Apps/MRG.pak/launch.sh" "$*"
+for pak in "$SDCARD"/Apps/*; do
+  grep -q '"package"[[:space:]]*:[[:space:]]*"com.mrg.player"' "$pak/config.json" 2>/dev/null &&
+    exec /bin/sh "$pak/launch.sh" "$*"
+done
+exec /bin/sh "$SDCARD/Apps/MRG.pak/launch.sh" "$*"
 ```
 
-配合 PR #26（`mrg-player <裸路径>` 直启、玩完即退出、与库内共用 content-hash 存档身份），
+pak 目录可以改名（不再必须是 `MRG.pak`），转发脚本按 `config.json` 里的 package id 找安装位置，
+找不到再回落到旧的 `Apps/MRG.pak`。配合 PR #26（`mrg-player <裸路径>` 直启、玩完即退出、与库内共用 content-hash 存档身份），
 就完全不需要 RetroArch：实测 `pidof ra64.trimui` 为空、`pidof mrg-player` 有值，
 `cmdline` 为 `./mrg-player /mnt/SDCARD/Emus/FC/../../Roms/FC/俄罗斯方块.nes`。
 
