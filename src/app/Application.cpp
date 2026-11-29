@@ -2526,12 +2526,10 @@ int Application::run(int argc, char **argv) {
             ui::moveSelection(selectedGame, 1,
                               ui::homeSlotCount(gameLibrary));
           else if (key == SDLK_PAGEUP || key == SDLK_PAGEDOWN) {
-            // The shoulders move the shelf by a screenful; the selection stops
-            // at either end instead of wrapping around.
             const int count = ui::homeSlotCount(gameLibrary);
             const int direction = key == SDLK_PAGEDOWN ? 1 : -1;
-            selectedGame =
-                std::clamp(selectedGame + direction * 7, 0, count - 1);
+            selectedGame = std::clamp(
+                selectedGame + direction * ui::kHomeGameSlots, 0, count - 1);
           } else if (key == SDLK_DELETE)
             (void)openManagement(ui::ManagementDialog::ConfirmRemoveRom);
           else if ((key == SDLK_x || key == SDLK_m) &&
@@ -2618,8 +2616,9 @@ int Application::run(int argc, char **argv) {
         float y = 0.0f;
         ui::windowToCanvas(event.button.x, event.button.y, x, y);
         if (screen == Screen::Home) {
-          const int clickedCard =
-              ui::homeCardAt(x, y, ui::homeSlotCount(gameLibrary), homeRow);
+          const int clickedCard = ui::homeCardAt(
+              x, y, ui::homeSlotCount(gameLibrary), homeRow,
+              selectedGame / ui::kHomeGameSlots);
           const int moreSlot = ui::homeMoreSlot(gameLibrary);
           const int clickedAction = ui::homeActionAt(
               x, y, selectedEntryAvailable(),
@@ -2800,8 +2799,8 @@ int Application::run(int argc, char **argv) {
                 event.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER
                     ? 1
                     : -1;
-            selectedGame =
-                std::clamp(selectedGame + direction * 7, 0, count - 1);
+            selectedGame = std::clamp(
+                selectedGame + direction * ui::kHomeGameSlots, 0, count - 1);
           }
         } else if (screen == Screen::More) {
           const ui::MoreGrid grid = ui::moreGrid();

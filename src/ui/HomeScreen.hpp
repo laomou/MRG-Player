@@ -35,13 +35,15 @@ void moveSelection(int &selectedGame, int direction, int count);
                                bool moreSelected, HomeFocus focus,
                                int focusedPill, i18n::Language language,
                                const config::InputPrompts &prompts);
-[[nodiscard]] int homeCardAt(float x, float y, int count, float rowOffset);
-// Ten game cards and, only when there is an eleventh game, the "more" tile that
-// closes the row. Everything that walks the shelf counts slots, not games, so an
-// empty card can hold the selection; a short library has no tile at all.
-inline constexpr int kHomeGameSlots = 10;
+[[nodiscard]] int homeCardAt(float x, float y, int count, float rowOffset,
+                            int page);
+// A page of four cards in one row, plus the optional "more" tile in the first
+// free cell. Everything that walks the shelf counts slots, not games, so an
+// empty card can hold the selection; a full page has no tile at all.
+inline constexpr int kHomeGameSlots = 4;
+inline constexpr int kHomeColumns = 4;
 [[nodiscard]] int homeSlotCount(const library::GameLibrary &library);
-// The tile's shelf position, or -1 when the library fits in the ten cards.
+// The tile's grid position, or -1 when the page is full.
 [[nodiscard]] int homeMoreSlot(const library::GameLibrary &library);
 
 // The cover wall behind the "more" tile: every game, newest play first. The
@@ -62,8 +64,8 @@ void drawMoreGames(SDL_Renderer *renderer,
 // The wall scrolls by rows, so the hit test has to know where the grid sits
 // while it is sliding; rowOffset is the same value the drawing uses.
 [[nodiscard]] int moreGameAt(float x, float y, int count, float rowOffset);
-// How far the shelf has to slide for the selection to stay on screen. It is a
-// fraction while the row is travelling, so callers can animate towards it.
+// The shelf is a single page of four columns, so there is no sideways travel
+// to animate and this stays zero.
 [[nodiscard]] float homeRowTarget(int selectedGame, int count);
 // The handheld has no file dialog, so the library pill could only run the ROM
 // scan -- which lives in Settings -> Game Library now. Hiding it leaves the

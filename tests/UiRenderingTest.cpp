@@ -351,19 +351,14 @@ int main(int argc, char **argv) {
         "The cover wall fills the canvas with at least three columns");
   check(launcher::ui::moreGameAt(0, 0, 0, 0) == -1,
         "An empty cover wall answers no click");
-  check(homeCardAt(400, 400, 7, 0.0f) >= 0,
-        "A card in the row is clickable");
-  check(homeCardAt(400, 160, 7, 0.0f) == -1,
-        "Above the row activates nothing");
-  // Seven whole cards and a half fit: the half one says there is more to the
-  // right. The travel stops one slot earlier than that half, so the final
-  // position - the MORE GAMES tile - can be scrolled fully into view.
-  check(homeRowTarget(0, 5) == 0.0f && homeRowTarget(6, 7) == 0.0f,
-        "A short library never scrolls");
-  check(homeRowTarget(8, 10) == 2.0f && homeRowTarget(9, 10) == 3.0f,
-        "The last position can be scrolled fully into view");
-  check(homeCardAt(1200, 400, 10, 2.0f) >= 7,
-        "Scrolling the row moves the cards under the pointer");
+  check(homeCardAt(400, 400, 15, 0.0f, 0) >= 0,
+        "A card on the page is clickable");
+  check(homeCardAt(400, 100, 15, 0.0f, 0) == -1,
+        "Above the grid activates nothing");
+  check(homeRowTarget(0, 5) == 0.0f && homeRowTarget(14, 15) == 0.0f,
+        "The single row never scrolls vertically");
+  check(homeCardAt(100, 400, 21, 0.0f, 1) == 4,
+        "The second page maps to the next four games");
   // A prompt set always names the device it was written for, so the legend
   // never guesses which keys the player has.
   const launcher::config::InputPrompts prompts{
