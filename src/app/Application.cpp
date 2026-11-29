@@ -561,12 +561,12 @@ int Application::run(int argc, char **argv) {
   std::string focusKey;
   float focusOpacity = 1.0f;
   Uint64 focusSince = 0;
-  // The remembered number is a position on the shelf, and the shelf runs one
-  // past the games: slotCount() is the MORE GAMES tile. Empty positions draw
-  // no footer of their own, so landing there is harmless; what is worth
-  // clamping is falling past the tile when the library shrank.
-  const int shelfCount = static_cast<int>(gameLibrary.slotCount());
-  selectedGame = std::clamp(selectedGame, 0, shelfCount);
+  // The remembered number is a position on the shelf, and the shelf may run
+  // one past the games: the eleventh slot is the MORE GAMES tile. Empty
+  // positions draw no footer of their own, so landing there is harmless; what
+  // is worth clamping is falling past the tile when the library shrank.
+  const int shelfCount = ui::homeSlotCount(gameLibrary);
+  selectedGame = std::clamp(selectedGame, 0, shelfCount - 1);
   int settingCategory = 0;
   int settingRow = 0;
   // The core page's refresh button is reached by pressing up from the first
@@ -1036,7 +1036,8 @@ int Application::run(int argc, char **argv) {
     screen = Screen::More;
   };
   auto startSelected = [&] {
-    if (selectedGame == static_cast<int>(gameLibrary.slotCount())) {
+    const int moreSlot = ui::homeMoreSlot(gameLibrary);
+    if (moreSlot >= 0 && selectedGame == moreSlot) {
       enterMoreGames();
       return true;
     }
@@ -1658,14 +1659,37 @@ int Application::run(int argc, char **argv) {
     selectedGame = static_cast<int>(moreOrder[static_cast<std::size_t>(moreCursor)]);
     (void)openManagement(ui::ManagementDialog::Menu, Screen::More);
   };
-  // The strip is a pair of buttons for the pointer: 0 starts the selected game,
-  // 1 opens its drawer. The keys never land on it, so a click is the only way
-  // to press one.
+  // B is the way off the shelf: the handheld closes the pak immediately, the
+  // desktop asks first because it may be the only window on screen.
+  auto requestExit = [&] {
+#if defined(MRG_PLATFORM_TRIMUI)
+    // B is the only way off the shelf on a handheld, and the stock desktop
+    // closes an app with it: nothing here can be lost, so the launcher leaves
+    // the way every other pak does.
+    running = false;
+#else
+    quitConfirm = true;
+    quitChoice = 0;
+#endif
+  };
+  // The strip is a legend for the pointer too: 0 confirms whatever has focus,
+  // 1 opens the game drawer, 2 requests exit. The keys never land on it, so a
+  // click is the only way to press one.
   auto activateHomeAction = [&](int action) {
-    if (action == 0)
-      (void)startSelected();
-    else
+    if (action == 0) {
+      if (homeFocus == ui::HomeFocus::Pills) {
+        if (homePill == 0 && ui::libraryPillVisible())
+          chooseAndImportGame();
+        else
+          openSettings();
+      } else {
+        (void)startSelected();
+      }
+    } else if (action == 1) {
       (void)openManagement(ui::ManagementDialog::Menu);
+    } else if (action == 2) {
+      requestExit();
+    }
   };
   auto executeManagementAction = [&] {
     switch (managementAction) {
@@ -2279,10 +2303,11 @@ int Application::run(int argc, char **argv) {
       }
 
       if (screen == Screen::Pause && pauseControlHelp) {
-        if (ui::controlHelpBackEvent(event)) {
+        const ui::ControlHelp controls = currentControlHelp();
+        if (ui::controlHelpBackEvent(event, controls)) {
           pauseControlHelp = false;
         } else {
-          const int pages = ui::controlHelpPageCount(currentControlHelp());
+          const int pages = ui::controlHelpPageCount(controls);
           controlHelpPage = (std::clamp(controlHelpPage, 0, pages - 1) +
                              ui::controlHelpPageStep(event) + pages) % pages;
         }
@@ -2521,10 +2546,8 @@ int Application::run(int argc, char **argv) {
             (void)openManagement(ui::ManagementDialog::Menu);
           else if (key == SDLK_RETURN || key == SDLK_SPACE)
             (void)startSelected();
-          else if (key == SDLK_ESCAPE) {
-            quitConfirm = true;
-            quitChoice = 0;
-          }
+          else if (key == SDLK_ESCAPE)
+            requestExit();
         } else if (screen == Screen::More) {
           if (key == SDLK_LEFT)
             moveMoreCursor(-1, 0);
@@ -2604,9 +2627,10 @@ int Application::run(int argc, char **argv) {
         if (screen == Screen::Home) {
           const int clickedCard =
               ui::homeCardAt(x, y, ui::homeSlotCount(gameLibrary), homeRow);
+          const int moreSlot = ui::homeMoreSlot(gameLibrary);
           const int clickedAction = ui::homeActionAt(
               x, y, selectedEntryAvailable(),
-              selectedGame == static_cast<int>(gameLibrary.slotCount()),
+              moreSlot >= 0 && selectedGame == moreSlot, homeFocus, homePill,
               currentLanguage(), currentPrompts());
           if (event.button.button == SDL_BUTTON_RIGHT && clickedCard >= 0) {
             selectedGame = clickedCard;
@@ -2766,21 +2790,14 @@ int Application::run(int argc, char **argv) {
             }
           } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_X ||
                      event.cbutton.button == SDL_CONTROLLER_BUTTON_Y) {
-            if (selectedGame == static_cast<int>(gameLibrary.slotCount()))
+            const int moreSlot = ui::homeMoreSlot(gameLibrary);
+            if (moreSlot >= 0 && selectedGame == moreSlot)
               openMoreManagement();
             else if (selectedEntryAvailable())
               (void)openManagement(ui::ManagementDialog::Menu);
           } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_B ||
                      event.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) {
-#if defined(MRG_PLATFORM_TRIMUI)
-            // B is the only way off the shelf on a handheld, and the stock
-            // desktop closes an app with it: nothing here can be lost, so the
-            // launcher leaves the way every other pak does.
-            running = false;
-#else
-            quitConfirm = true;
-            quitChoice = 0;
-#endif
+            requestExit();
           } else if (event.cbutton.button ==
                          SDL_CONTROLLER_BUTTON_LEFTSHOULDER ||
                      event.cbutton.button ==
@@ -2877,7 +2894,7 @@ int Application::run(int argc, char **argv) {
           if (direction != 0 && event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
             if (screen == Screen::Home) {
               ui::moveSelection(selectedGame, direction,
-                                static_cast<int>(gameLibrary.slotCount()));
+                                ui::homeSlotCount(gameLibrary));
             } else if (screen == Screen::Settings) {
               applySetting(direction);
             } else if (screen == Screen::Management &&
@@ -3134,7 +3151,7 @@ int Application::run(int argc, char **argv) {
         smokeHomeMore = true;
         homeFocus = ui::HomeFocus::Cards;
         homePill = 1;
-        selectedGame = static_cast<int>(gameLibrary.slotCount());
+        selectedGame = std::max(0, ui::homeMoreSlot(gameLibrary));
         moreOrder = ui::recentOrder(gameLibrary);
         moreCursor = 0;
         screen = Screen::More;

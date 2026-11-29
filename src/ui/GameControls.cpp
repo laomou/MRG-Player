@@ -133,23 +133,43 @@ ControlHelp gameControlHelp(game::GamePlatform platform,
   return help;
 }
 
-ControlHelpLayout controlHelpLayout() {
+ControlHelpLayout controlHelpLayout(int visibleRows, bool paged) {
+  visibleRows = std::clamp(visibleRows, 1, kControlHelpRows);
   const float width = std::min(540.0f, static_cast<float>(kCanvasWidth) - 84);
+  constexpr float kRowHeight = 30.0f;
+  constexpr float kRowGap = 4.0f;
+  const float rowY = 38.0f + 168.0f;
+  const float rowBottom =
+      rowY + visibleRows * kRowHeight + (visibleRows - 1) * kRowGap;
+  const float pageY = rowBottom + 58.0f;
+  const float dividerY = rowBottom + (paged ? 85.0f : 54.0f);
+  const float pauseY = dividerY + 15.0f;
+  const float noteY = dividerY + 56.0f;
+  const float backY = noteY + 41.0f;
   const Rect panel{static_cast<float>(kCanvasWidth) - 42 - width, 38, width,
-                   static_cast<float>(kCanvasHeight) - 76};
+                   backY + 58.0f - 38.0f};
   return {panel,
-          {{panel.x + 32, panel.y + 168, panel.w - 64, 30}, kControlHelpRows, 4},
-          {panel.right() - 206, panel.bottom() - 58, 174, 38}};
+          {{panel.x + 32, panel.y + 168, panel.w - 64, kRowHeight},
+           kControlHelpRows,
+           kRowGap},
+          {panel.right() - 206, backY, 174, 38},
+          pageY,
+          dividerY,
+          pauseY,
+          noteY};
 }
 
 int controlHelpPageCount(const ControlHelp &help) {
   return std::max(1, (static_cast<int>(help.rows.size()) + kControlHelpRows - 1) /
                          kControlHelpRows);
 }
+int controlHelpVisibleRows(const ControlHelp &help) {
+  return std::clamp(static_cast<int>(help.rows.size()), 1, kControlHelpRows);
+}
 bool controlHelpBackAt(float x, float y) {
   return controlHelpLayout().back.contains(x, y);
 }
-bool controlHelpBackEvent(const SDL_Event &event) {
+bool controlHelpBackEvent(const SDL_Event &event, const ControlHelp &help) {
   if (event.type == SDL_KEYDOWN && event.key.repeat == 0) {
     const auto key = event.key.keysym.sym;
     return key == SDLK_ESCAPE || key == SDLK_b || key == SDLK_RETURN || key == SDLK_SPACE;
@@ -163,7 +183,9 @@ bool controlHelpBackEvent(const SDL_Event &event) {
   if (event.button.button == SDL_BUTTON_RIGHT) return true;
   float x = 0, y = 0;
   windowToCanvas(event.button.x, event.button.y, x, y);
-  return event.button.button == SDL_BUTTON_LEFT && controlHelpBackAt(x, y);
+  const bool paged = controlHelpPageCount(help) > 1;
+  return event.button.button == SDL_BUTTON_LEFT &&
+         controlHelpLayout(controlHelpVisibleRows(help), paged).back.contains(x, y);
 }
 int controlHelpPageStep(const SDL_Event &event) {
   if (event.type == SDL_KEYDOWN && event.key.repeat == 0) {
@@ -182,7 +204,9 @@ int controlHelpPageStep(const SDL_Event &event) {
 
 void drawControlHelp(SDL_Renderer *renderer, const ControlHelp &help, int page,
                      i18n::Language language, SDL_Color accent) {
-  const auto layout = controlHelpLayout();
+  const int visibleRows = controlHelpVisibleRows(help);
+  const int pages = controlHelpPageCount(help);
+  const auto layout = controlHelpLayout(visibleRows, pages > 1);
   const auto &panel = layout.panel;
   const float x = panel.x + 32;
   const float right = panel.right() - 32;
@@ -196,9 +220,8 @@ void drawControlHelp(SDL_Renderer *renderer, const ControlHelp &help, int page,
   text(renderer, x, panel.y + 134, help.source, 1, accent);
   text(renderer, right - 160, panel.y + 134, tr(TextId::GameButtons, language), 1,
        {174, 188, 208, 255});
-  const int pages = controlHelpPageCount(help);
   page = std::clamp(page, 0, pages - 1);
-  for (int row = 0; row < kControlHelpRows; ++row) {
+  for (int row = 0; row < visibleRows; ++row) {
     const int index = page * kControlHelpRows + row;
     if (index >= static_cast<int>(help.rows.size())) break;
     const auto &entry = help.rows[static_cast<std::size_t>(index)];
@@ -212,16 +235,15 @@ void drawControlHelp(SDL_Renderer *renderer, const ControlHelp &help, int page,
     text(renderer, right - 196, bounds.y + 7, "→", 1, {174, 188, 208, 255});
     text(renderer, right - 160, bounds.y + 7, entry.button, 1, {240, 244, 250, 255});
   }
-  const float bottom = panel.bottom();
   if (pages > 1)
-    text(renderer, x, bottom - 182,
+    text(renderer, x, layout.pageY,
          "←  " + std::to_string(page + 1) + " / " + std::to_string(pages) + "  →",
          1, accent);
-  fill(renderer, x, bottom - 155, panel.w - 64, 1, {255, 255, 255, 30});
-  text(renderer, x, bottom - 140, help.pauseKey, 2, accent);
-  text(renderer, right - 160, bottom - 138, tr(TextId::PauseMenuControl, language),
-       1, {240, 244, 250, 255});
-  text(renderer, x, bottom - 99,
+  fill(renderer, x, layout.dividerY, panel.w - 64, 1, {255, 255, 255, 30});
+  text(renderer, x, layout.pauseY, help.pauseKey, 2, accent);
+  text(renderer, right - 160, layout.pauseY + 2,
+       tr(TextId::PauseMenuControl, language), 1, {240, 244, 250, 255});
+  text(renderer, x, layout.noteY,
        fitText(tr(TextId::ControlHelpNote, language), static_cast<int>(panel.w - 64), 1),
        1, {174, 188, 208, 255});
   // The button says BACK and nothing else: a button is its word, and the key
