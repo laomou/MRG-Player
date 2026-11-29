@@ -17,10 +17,8 @@ export LD_LIBRARY_PATH=$LD_LIBRARY_PATH:$progdir
 export MRG_CORES_DIR=$progdir/cores
 
 # User data (settings, saves, screenshots) lives outside the pak so replacing
-# it on update never costs anyone a save file. The old folder is named too, so
-# the first start after the rename folds it into the new one.
+# it on update never costs anyone a save file.
 export MRG_DATA_DIR=$SDCARD/.userdata/mrgplayer
-export MRG_LEGACY_DATA_DIR=$SDCARD/.userdata/mrg
 mkdir -p "$MRG_DATA_DIR"
 
 # The card is the whole open half of the layout: Roms/ for the games, Imgs/ for

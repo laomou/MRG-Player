@@ -61,17 +61,18 @@
 |---|---|
 | `MRG_CARD_ROOT` | 开放目录的根（掌机由 launch.sh 设成 `$SDCARD`） |
 | `MRG_DATA_DIR` | 应用数据目录 |
-| `MRG_LEGACY_DATA_DIR` | 改名前的应用数据目录，只在掌机启动脚本里设置；首次启动把旧目录并入新目录 |
 | `MRG_ROM_DIRS` | 扫描哪些 ROM 树，用 `:`（Windows `;`）分隔；相对路径按可执行文件所在目录算 |
 | `MRG_CORES_DIR` | 核心目录，设了就只找这一个 |
 
-## 改名的代价
+## 目录改名
 
 平台目录曾经是 `nes`/`snes`/`md`/`gb`/`gba`，现在是卡名；`cover-names.json` 曾经在数据根，
 现在在 `library/`；解包核心曾经在 `cores-unpacked/`，现在在 `cores/unpacked/`；书库清单从
-V1 的 6 列、V2 的 10 列（没有路径）升到 V3 的 11 列，旧文件照样能读，下次保存时改写。启动时
-`src/config/DataLayout.cpp` 会把这些旧目录并进新目录：每个文件都是"目标不存在才搬"，目标已存在
-就保留新文件、旧文件原地不动，源目录空了才删。这段迁移是幂等的，可以每次启动都跑。
+V1 的 6 列、V2 的 10 列（没有路径）升到 V3 的 11 列，旧文件照样能读，下次保存时改写。
 
-卡上的数据目录也从 `.userdata/mrg` 改成了 `.userdata/mrgplayer`；`launch.sh` 用
-`MRG_LEGACY_DATA_DIR` 指向旧目录，第一次启动时整棵树并入新目录，旧目录空了才删除。
+**这些旧位置不再自动搬迁。** 早先的 `migrateDataLayout()` 在每次启动时把旧目录并进新目录，
+但它是"目标已存在就跳过"——而改名后的版本在它运行之前就已经建好了 `rom-cache/`、
+`saves/<系统>/` 等目录，于是旧树永远留着一堆空壳。这段代码已整套删除；只认当前布局，
+卡上残留的旧目录由玩家自行删除。
+
+卡上的数据目录也从 `.userdata/mrg` 改成了 `.userdata/mrgplayer`，现在只读写新目录。

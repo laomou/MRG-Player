@@ -40,7 +40,7 @@ Every platform needs a libretro core installed on the machine — see [libretro 
 ```text
 src/
 ├── app/                     # SDL lifecycle, navigation, and launch options
-├── config/                  # Settings, input bindings, data roots, and migration
+├── config/                  # Settings, input bindings, and data roots
 ├── game/                    # Platform descriptors, detection, and validation
 ├── i18n/                    # English and Simplified Chinese catalog
 ├── library/                 # Game library: metadata and ROM paths
