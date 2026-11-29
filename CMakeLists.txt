@@ -608,7 +608,7 @@ install(DIRECTORY assets/fonts DESTINATION share/mrg-player)
 # build step rather than a wiki page, and pak-verify checks that layout against
 # the firmware the device actually runs.
 if(MRG_ENABLE_PAK_TARGET)
-  set(MRG_PAK_DIR "${CMAKE_BINARY_DIR}/pak/MRG.pak" CACHE PATH "Assembled pak directory")
+  set(MRG_PAK_DIR "${CMAKE_BINARY_DIR}/pak/MRGPlayer" CACHE PATH "Assembled pak directory")
 
   set(_mrg_readelf "${CMAKE_READELF}")
   if(NOT _mrg_readelf)
@@ -627,13 +627,13 @@ if(MRG_ENABLE_PAK_TARGET)
       -DMRG_STRIP=${CMAKE_STRIP}
       -P ${CMAKE_SOURCE_DIR}/cmake/assemble-pak.cmake
     DEPENDS mrg-player
-    COMMENT "Assembling MRG.pak"
+    COMMENT "Assembling MRGPlayer"
     VERBATIM)
 
   add_custom_target(pak-verify
     COMMAND sh ${CMAKE_SOURCE_DIR}/tools/verify-pak.sh
       ${MRG_PAK_DIR} ${_mrg_readelf} ${_mrg_objdump}
     DEPENDS pak
-    COMMENT "Verifying MRG.pak against the device runtime"
+    COMMENT "Verifying MRGPlayer against the device runtime"
     VERBATIM)
 endif()
