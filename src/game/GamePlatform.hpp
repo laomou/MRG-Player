@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -39,6 +40,27 @@ struct PlatformDescriptor {
 // Unknown for the documentation a ROM set ships beside its games.
 [[nodiscard]] GamePlatform detectPlatform(const std::string &path) noexcept;
 [[nodiscard]] bool validateGameFile(GamePlatform platform, const std::string &path, std::string &error);
+
+// A game as the runtime needs it: the bytes the core receives, plus the name of
+// the file those bytes came from. For a zip that name is the ROM inside the
+// archive, so staging a copy keeps the extension the core expects instead of
+// handing it a .zip.
+struct GameContent {
+  std::vector<std::uint8_t> bytes;
+  std::string name;
+};
+
+[[nodiscard]] bool isZipArchive(const std::string &path) noexcept;
+// Read the ROM bytes from a plain file or from a zip. A zip must hold exactly
+// the system its folder names, or a single recognized ROM when it is loose.
+[[nodiscard]] bool readGameContent(const std::string &path, GamePlatform platform,
+                                   GameContent &content, std::string &error);
+// The checks a core cannot do before it sees the bytes: the size cap and the
+// iNES magic. Kept separate so the library can validate without loading every
+// plain ROM into memory on each refresh.
+[[nodiscard]] bool validateGameContent(GamePlatform platform,
+                                       const GameContent &content,
+                                       std::string &error);
 // Every file extension the importers accept, without the leading dot.
 [[nodiscard]] std::vector<std::string> gameExtensions();
 

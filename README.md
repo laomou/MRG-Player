@@ -29,7 +29,7 @@ The project remains independent from MRG-OS-clean. It ships no emulator implemen
 - libretro back end for NES, GBA, SNES, Game Boy, and Genesis: core discovery, `MRG_CORES_DIR` override, `.so.zip` unpacking, isolated `SDL_LoadObject` loading, and software framebuffer handling for 0RGB1555, RGB565, and XRGB8888 cores
 - Core installer in **Settings → Cores**: downloads the current nightly build of the preferred core per platform and installs it into `cores/`
 - Instant states come from the core's own serialization, wrapped in a versioned header that records the core name
-- Import of `.nes`, `.gba`, `.sfc`/`.smc`/`.snes`, `.gb`/`.gbc`, and `.md`/`.gen` files, each validated for its own platform before the library lists it
+- Import of `.nes`, `.gba`, `.sfc`/`.smc`/`.snes`, `.gb`/`.gbc`, and `.md`/`.gen` files, plus `.zip` archives that hold one of them, each validated for its own platform before the library lists it; a zip is hashed by the ROM inside, so it shares saves and box art with the extracted copy
 - ROM folder scanning: on a build without a file dialog, the folders named by `MRG_ROM_DIRS` are imported on first start, and the Home import action rescans them; without that variable a desktop build reads the card layout, `Roms/<system>` beside `Imgs/<system>` under the data root and beside the executable, and still reads an older `roms/`
 - Identical front-end features for every platform: pause menu, instant-state slots with thumbnails, fast-forward, slow motion, rewind, runahead, frame stepping, screenshots, turbo, display overrides, and mute
 
@@ -140,7 +140,9 @@ launcher reads the layout a stock card already uses and lets the folder name the
 `Roms/FC/`, `Roms/SFC/`, `Roms/MD/`, `Roms/GB/`, and `Roms/GBA/` (also accepted: `NES`,
 `SNES`, `GENESIS`, `MEGADRIVE`, `GBC`, and a trailing qualifier such as `FC (FCEUmm)`). So a
 `.bin` under `Roms/MD/` is a Mega Drive game, a `.md` under `Roms/SFC/` is a SNES game, and a
-`.nes` outside any of those folders still counts on its extension alone. The files a ROM set ships
+`.nes` outside any of those folders still counts on its extension alone. A `.zip` is accepted when it
+holds a ROM for the folder it sits in, or, outside a system folder, when every recognized ROM inside
+agrees on one platform; the archive stays where it is and only the inner ROM is read. The files a ROM set ships
 beside its games — `README.md`, `license.txt`, `CHANGELOG.md` and the like — are never imported,
 even when the extension says they could be: `.md` is both a Mega Drive ROM and a Markdown document.
 The card badges on the shelf wear the same short names, `FC`, `SFC`, `MD`, `GB` and `GBA`, so a
@@ -220,10 +222,15 @@ theme colour the desktop uses, all copied from the stock packages. `icon.png` is
 
 ```sh
 SDCARD=${SDCARD_PATH:-/mnt/SDCARD}
-exec "$SDCARD/Apps/MRG.pak/launch.sh" "$*"
+for pak in "$SDCARD"/Apps/*; do
+  grep -q '"package"[[:space:]]*:[[:space:]]*"com.mrg.player"' "$pak/config.json" 2>/dev/null &&
+    exec /bin/sh "$pak/launch.sh" "$*"
+done
+exec /bin/sh "$SDCARD/Apps/MRG.pak/launch.sh" "$*"
 ```
 
-The desktop hands the ROM over as a bare path, which is the shape described above, so the tile starts
+The pak folder may be renamed; the forwarder finds it by the package id in `config.json` and falls back
+to the old `MRG.pak` path. The desktop hands the ROM over as a bare path, which is the shape described above, so the tile starts
 that one game and the player exits when the game is left — the desktop gets its screen back without a
 frontend in between.
 

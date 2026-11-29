@@ -6,6 +6,7 @@
 #include <iostream>
 #include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <SDL.h>
@@ -71,6 +72,87 @@ std::vector<std::uint8_t> readBytes(const fs::path &path) {
   std::ifstream input(path, std::ios::binary);
   return {std::istreambuf_iterator<char>(input),
           std::istreambuf_iterator<char>()};
+}
+
+void append16(std::vector<std::uint8_t> &bytes, std::uint16_t value) {
+  bytes.push_back(static_cast<std::uint8_t>(value & 0xFFU));
+  bytes.push_back(static_cast<std::uint8_t>((value >> 8U) & 0xFFU));
+}
+
+void append32(std::vector<std::uint8_t> &bytes, std::uint32_t value) {
+  for (unsigned shift = 0; shift < 32; shift += 8)
+    bytes.push_back(static_cast<std::uint8_t>((value >> shift) & 0xFFU));
+}
+
+std::uint32_t crc32Of(const std::vector<std::uint8_t> &bytes) {
+  std::uint32_t crc = 0xFFFFFFFFU;
+  for (const std::uint8_t byte : bytes) {
+    crc ^= byte;
+    for (int bit = 0; bit < 8; ++bit)
+      crc = (crc >> 1U) ^ (0xEDB88320U & (0U - (crc & 1U)));
+  }
+  return ~crc;
+}
+
+// A stored zip is enough to test the import path: the reader still checks the
+// central directory and the CRC, and deflate has its own test in the runtime.
+bool writeStoredZip(
+    const fs::path &path,
+    const std::vector<std::pair<std::string, std::vector<std::uint8_t>>>
+        &entries) {
+  std::vector<std::uint8_t> archive;
+  std::vector<std::uint32_t> offsets;
+  for (const auto &[name, contents] : entries) {
+    offsets.push_back(static_cast<std::uint32_t>(archive.size()));
+    const std::uint32_t crc = crc32Of(contents);
+    append32(archive, 0x04034b50U);
+    append16(archive, 20);
+    append16(archive, 0);
+    append16(archive, 0);
+    append16(archive, 0);
+    append16(archive, 0);
+    append32(archive, crc);
+    append32(archive, static_cast<std::uint32_t>(contents.size()));
+    append32(archive, static_cast<std::uint32_t>(contents.size()));
+    append16(archive, static_cast<std::uint16_t>(name.size()));
+    append16(archive, 0);
+    archive.insert(archive.end(), name.begin(), name.end());
+    archive.insert(archive.end(), contents.begin(), contents.end());
+  }
+  const std::uint32_t directoryOffset =
+      static_cast<std::uint32_t>(archive.size());
+  for (std::size_t index = 0; index < entries.size(); ++index) {
+    const auto &[name, contents] = entries[index];
+    append32(archive, 0x02014b50U);
+    append16(archive, 20);
+    append16(archive, 20);
+    append16(archive, 0);
+    append16(archive, 0);
+    append16(archive, 0);
+    append16(archive, 0);
+    append32(archive, crc32Of(contents));
+    append32(archive, static_cast<std::uint32_t>(contents.size()));
+    append32(archive, static_cast<std::uint32_t>(contents.size()));
+    append16(archive, static_cast<std::uint16_t>(name.size()));
+    append16(archive, 0);
+    append16(archive, 0);
+    append16(archive, 0);
+    append16(archive, 0);
+    append32(archive, 0);
+    append32(archive, offsets[index]);
+    archive.insert(archive.end(), name.begin(), name.end());
+  }
+  const std::uint32_t directorySize =
+      static_cast<std::uint32_t>(archive.size()) - directoryOffset;
+  append32(archive, 0x06054b50U);
+  append16(archive, 0);
+  append16(archive, 0);
+  append16(archive, static_cast<std::uint16_t>(entries.size()));
+  append16(archive, static_cast<std::uint16_t>(entries.size()));
+  append32(archive, directorySize);
+  append32(archive, directoryOffset);
+  append16(archive, 0);
+  return writeBytes(path, archive);
 }
 
 } // namespace
@@ -421,6 +503,59 @@ int main() {
         });
     ok &= check(reloaded != unicodeReload.entries().end(),
                 "the non-ASCII entry survives a restart");
+  }
+
+  // A zip is a first-class source: the import opens it, hashes the ROM inside
+  // so a compressed and an extracted copy share their save identity, and keeps
+  // the archive where the player put it.
+  {
+    const fs::path zipSource = sources / "Packed.zip";
+    const fs::path reference = sources / "Packed-reference.nes";
+    const auto packedBytes = makeRom(0x66);
+    ok &= check(writeStoredZip(zipSource, {{"inside/Game.nes", packedBytes}}),
+                "write a zip holding a NES ROM");
+    ok &= check(writeBytes(reference, packedBytes),
+                "write the same ROM uncompressed");
+    const std::string zipId = launcher::library::contentIdForPath(
+        zipSource.string(), launcher::game::GamePlatform::Nes);
+    const std::string referenceId = launcher::library::contentIdForPath(
+        reference.string(), launcher::game::GamePlatform::Nes);
+    ok &= check(zipId.size() == 16 && zipId == referenceId,
+                "a zip hashes the ROM inside, not the archive");
+    GameLibrary zipped((root / "zipped-managed").string());
+    ok &= check(zipped.initialize(), "initialize the zip library");
+    ok &= check(zipped.importGame(zipSource.string()) == ImportStatus::Imported,
+                "import a zipped NES game");
+    ok &= check(zipped.entries().size() == 1 &&
+                    zipped.entries()[0].title == "Packed" &&
+                    zipped.entries()[0].id == zipId,
+                "the zip entry keeps its title and the inner content id");
+    ok &= check(zipped.entries()[0].filePath ==
+                    launcher::paths::toUtf8(fs::absolute(zipSource)),
+                "the zip is indexed where the player put it");
+    ok &= check(readBytes(zipSource).size() > 0,
+                "the source zip is left alone");
+    GameLibrary zippedReload((root / "zipped-managed").string());
+    ok &= check(zippedReload.initialize() && zippedReload.entries().size() == 1,
+                "the zip entry survives a restart");
+    ok &= check(zippedReload.importGame(zipSource.string()) ==
+                    ImportStatus::AlreadyPresent,
+                "a repeated zip import is already present");
+  }
+  {
+    const fs::path wrongFolder = sources / "FC";
+    fs::create_directories(wrongFolder, ec);
+    const fs::path wrongZip = wrongFolder / "Wrong.zip";
+    ok &= check(writeStoredZip(wrongZip, {{"Game.gba", makeRom(0x77)}}),
+                "write a zip holding the wrong system");
+    GameLibrary wrongLibrary((root / "wrong-zip-managed").string());
+    ok &= check(wrongLibrary.initialize(), "initialize the wrong-zip library");
+    ok &= check(wrongLibrary.importGame(wrongZip.string()) ==
+                    ImportStatus::Failed,
+                "a NES folder rejects a zip that holds a GBA ROM");
+    ok &= check(wrongLibrary.error().find("does not contain") !=
+                    std::string::npos,
+                "the wrong-system zip error names the missing ROM");
   }
 
   // The device pak names its data root and ROM folders instead of relying on

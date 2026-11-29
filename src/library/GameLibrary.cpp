@@ -1,7 +1,6 @@
 #include "library/GameLibrary.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cctype>
 #include <cstdint>
 #include <filesystem>
@@ -22,7 +21,6 @@ namespace fs = std::filesystem;
 // Ten card positions on the shelf, always: the eleventh slot is the "more"
 // tile, so an empty library still shows a full row instead of a short one.
 constexpr std::size_t kPlaceholderCount = 10;
-constexpr std::uintmax_t kMaximumGameSize = 64U * 1024U * 1024U;
 // One header, one field layout: the library indexes the ROM where it lies and
 // the columns are not migrated from older builds. The name stays V1 because the
 // file is still the first thing a reader sees, not because the columns are old.
@@ -58,37 +56,19 @@ std::string displayTitle(const fs::path &path) {
 }
 
 // The library indexes the file instead of copying it, so the only thing an
-// import does with the bytes is fold them into the content id.
+// import does with the bytes is fold them into the content id. For a zip the id
+// comes from the ROM inside, so a compressed game and the same ROM extracted
+// keep one save, cover and play-time record.
 bool hashGameFile(const fs::path &path, game::GamePlatform platform,
                   std::string &id, std::string &error) {
-  if (!game::validateGameFile(platform, paths::toUtf8(path), error))
+  game::GameContent content;
+  if (!game::readGameContent(paths::toUtf8(path), platform, content, error) ||
+      !game::validateGameContent(platform, content, error))
     return false;
-  std::error_code ec;
-  const std::uintmax_t size = fs::file_size(path, ec);
-  if (ec || size > kMaximumGameSize) {
-    error = ec ? "Cannot read game file size: " + ec.message()
-               : "Game exceeds the 64 MiB import limit";
-    return false;
-  }
-  std::ifstream input(path, std::ios::binary);
-  if (!input) {
-    error = "Cannot read game file";
-    return false;
-  }
   std::uint64_t hash = 14695981039346656037ULL;
-  std::array<char, 64U * 1024U> buffer{};
-  while (input) {
-    input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-    const std::streamsize got = input.gcount();
-    for (std::streamsize index = 0; index < got; ++index) {
-      hash ^= static_cast<unsigned char>(
-          buffer[static_cast<std::size_t>(index)]);
-      hash *= 1099511628211ULL;
-    }
-  }
-  if (!input.eof()) {
-    error = "Cannot read game file";
-    return false;
+  for (const std::uint8_t byte : content.bytes) {
+    hash ^= byte;
+    hash *= 1099511628211ULL;
   }
   id = hashSuffix(hash);
   return true;

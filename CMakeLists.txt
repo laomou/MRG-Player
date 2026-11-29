@@ -219,6 +219,7 @@ add_library(mrg-platform STATIC
   src/input/BrickInput.cpp
   src/util/ImageFile.cpp
   src/util/Utf8Path.cpp
+  src/util/ZipArchive.cpp
 )
 target_include_directories(mrg-platform PUBLIC src)
 mrg_configure_target(mrg-platform)
@@ -227,6 +228,13 @@ if(TARGET SDL2::SDL2-static)
   target_link_libraries(mrg-platform PUBLIC SDL2::SDL2-static)
 else()
   target_link_libraries(mrg-platform PUBLIC SDL2::SDL2)
+endif()
+# ROMs are commonly distributed as zip. The reader keeps working for stored
+# entries without zlib, but deflated archives need it, and the same definition
+# reaches every target that consumes a platform.
+if(ZLIB_FOUND)
+  target_compile_definitions(mrg-platform PUBLIC MRG_HAVE_ZLIB=1)
+  target_link_libraries(mrg-platform PUBLIC ZLIB::ZLIB)
 endif()
 
 # Games the built-in NES runtime does not cover play through installed libretro
@@ -342,6 +350,20 @@ if(BUILD_TESTING)
     target_link_libraries(rom-layout-test PRIVATE runtime-libretro SDL2::SDL2)
   endif()
   add_test(NAME rom-layout COMMAND rom-layout-test)
+
+  add_executable(zip-archive-test
+    tests/ZipArchiveTest.cpp
+    src/util/ZipArchive.cpp
+    src/util/Utf8Path.cpp
+  )
+  target_include_directories(zip-archive-test PRIVATE src)
+  target_compile_features(zip-archive-test PRIVATE cxx_std_17)
+  target_compile_options(zip-archive-test PRIVATE ${MRG_WARNING_FLAGS})
+  if(ZLIB_FOUND)
+    target_compile_definitions(zip-archive-test PRIVATE MRG_HAVE_ZLIB=1)
+    target_link_libraries(zip-archive-test PRIVATE ZLIB::ZLIB)
+  endif()
+  add_test(NAME zip-archive COMMAND zip-archive-test)
 
   add_executable(launch-options-test
     tests/LaunchOptionsTest.cpp
