@@ -108,7 +108,15 @@ RomScanSummary importGames(const std::vector<std::string> &directories, GameLibr
     // The tree a scan leaves behind is the tree a card has: a game dropped at
     // the top of Roms/ moves into its system folder before it is imported, so
     // the same folder reads the same way on a card and on a desktop.
-    switch (library.importGame(fileLooseRom(path))) {
+    const std::string candidate = fileLooseRom(path);
+    // An import reads the whole file, and for a zip that means inflating the ROM
+    // inside just to learn it is already indexed. The library can answer that
+    // from the stamp it kept, which costs a stat.
+    if (library.knowsUnchangedFile(candidate)) {
+      ++summary.alreadyPresent;
+      continue;
+    }
+    switch (library.importGame(candidate)) {
     case ImportStatus::Imported:
       ++summary.imported;
       break;
