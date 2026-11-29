@@ -63,6 +63,11 @@ public:
   [[nodiscard]] int indexOfId(const std::string &id,
                               game::GamePlatform platform) const noexcept;
   [[nodiscard]] int lastImportedIndex() const noexcept;
+  // True when this exact file is already indexed and has not changed since it
+  // was last checked. A scan uses it to skip a game whose bytes are known: the
+  // import would have to read and decompress the whole thing to notice that it
+  // is already in the library.
+  [[nodiscard]] bool knowsUnchangedFile(const std::string &path) const;
 
 private:
   struct Metadata {

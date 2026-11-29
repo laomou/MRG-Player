@@ -439,6 +439,20 @@ int GameLibrary::lastImportedIndex() const noexcept {
   return lastImportedIndex_;
 }
 
+bool GameLibrary::knowsUnchangedFile(const std::string &path) const {
+  std::uint64_t size = 0;
+  std::int64_t mtime = 0;
+  if (!fileStamp(path, size, mtime))
+    return false;
+  for (const auto &item : metadata_) {
+    const Metadata &details = item.second;
+    if (details.path != path || details.validatedSize == 0)
+      continue;
+    return details.validatedSize == size && details.validatedMtime == mtime;
+  }
+  return false;
+}
+
 int GameLibrary::indexOfPath(const std::string &path) const noexcept {
   const auto found = std::find_if(
       entries_.begin(), entries_.end(),
