@@ -193,7 +193,7 @@ bool Updater::startCheck(std::string currentVersion, Paths paths,
   state->status.phase = UpdatePhase::Checking;
   state_ = state;
 
-  DownloadOptions options;
+  io::DownloadOptions options;
   options.caBundle = std::move(caBundle);
   options.allowInsecure = allowInsecure;
 
@@ -205,13 +205,14 @@ bool Updater::startCheck(std::string currentVersion, Paths paths,
     const std::string listPath = paths::toUtf8(work / "releases.json");
     std::uint64_t written = 0;
     std::string error;
-    const DownloadStatus status = io::downloadFile(
+    const io::DownloadStatus status = io::downloadFile(
         kReleasesUrl, listPath, kMaximumListBytes, written, error, options);
     const std::string json =
-        status == DownloadStatus::Ok ? readText(paths::fromUtf8(listPath))
-                                     : std::string();
+        status == io::DownloadStatus::Ok
+            ? readText(paths::fromUtf8(listPath))
+            : std::string();
     fs::remove(paths::fromUtf8(listPath), ec);
-    if (status != DownloadStatus::Ok) {
+    if (status != io::DownloadStatus::Ok) {
       completeOn(state, UpdatePhase::Failed, {},
                error.empty() ? std::string("Cannot reach GitHub") : error);
       return;
@@ -250,7 +251,7 @@ bool Updater::startInstall(std::string caBundle, bool allowInsecure) {
   state->status.version = state->version;
   state_ = state;
 
-  DownloadOptions options;
+  io::DownloadOptions options;
   options.caBundle = std::move(caBundle);
   options.allowInsecure = allowInsecure;
 
@@ -265,13 +266,13 @@ bool Updater::startInstall(std::string caBundle, bool allowInsecure) {
     std::uint64_t written = 0;
     std::string error;
     if (io::downloadFile(base + name, archivePath, kMaximumArchiveBytes, written,
-                         error, options) != DownloadStatus::Ok) {
+                         error, options) != io::DownloadStatus::Ok) {
       completeOn(state, UpdatePhase::Failed, state->version,
                error.empty() ? std::string("Cannot download the update") : error);
       return;
     }
     if (io::downloadFile(base + "SHA256SUMS.txt", sumsPath, kMaximumSumsBytes,
-                         written, error, options) != DownloadStatus::Ok) {
+                         written, error, options) != io::DownloadStatus::Ok) {
       completeOn(state, UpdatePhase::Failed, state->version,
                error.empty() ? std::string("Cannot download the checksums")
                              : error);

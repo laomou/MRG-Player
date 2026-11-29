@@ -1205,6 +1205,12 @@ int Application::run(int argc, char **argv) {
     bannerMessage = message;
     bannerUntil = SDL_GetTicks64() + duration;
   };
+  // B is the way off the shelf. Every platform asks first: B is easy to hit
+  // by mistake, and a handheld has no window to reopen once the pak is gone.
+  auto requestExit = [&] {
+    quitConfirm = true;
+    quitChoice = 0;
+  };
   // The About page has nothing to edit, so its confirm key asks GitHub instead:
   // check, then download, then hand the swap to a script that outlives us.
   util::Updater updater;
@@ -1699,12 +1705,6 @@ int Application::run(int argc, char **argv) {
       return;
     selectedGame = static_cast<int>(moreOrder[static_cast<std::size_t>(moreCursor)]);
     (void)openManagement(ui::ManagementDialog::Menu, Screen::More);
-  };
-  // B is the way off the shelf. Every platform asks first: B is easy to hit
-  // by mistake, and a handheld has no window to reopen once the pak is gone.
-  auto requestExit = [&] {
-    quitConfirm = true;
-    quitChoice = 0;
   };
   // The strip is a legend for the pointer too: 0 confirms whatever has focus,
   // 1 opens the game drawer, 2 requests exit. The keys never land on it, so a
