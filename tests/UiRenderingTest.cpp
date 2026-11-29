@@ -303,7 +303,7 @@ int main(int argc, char **argv) {
             quitConfirmChoiceAt(640, 426) == -1 &&
             quitConfirmChoiceAt(500, 470) == -1,
         "Quit dialog paint and hit rectangles agree, including gaps");
-  check(managementActionAt(1000, 560) == -1 &&
+  check(managementActionAt(1000, 369) == -1 &&
             pauseActionAt(1000, 310) == -1 &&
             confirmationChoiceAt(640, 426) == -1,
         "Overlay list and confirmation gaps do not activate controls");
@@ -314,12 +314,14 @@ int main(int argc, char **argv) {
         "The accent index wraps instead of falling off the table");
   check(settingCategoryCount() == 8,
         "Theme sits between the cores page and about");
+  // The drawer is as tall as its four rows and centred, so on the 1280x720 test
+  // canvas the rows start at 315.5 and repeat every 58 pixels; 340 is the middle
+  // of the first one and 369 falls in the ten pixel gap above the second.
   for (int action = 0; action < kManagementActionCount; ++action)
-    check(managementActionAt(1000, 306 + action * 58 + (action >= 2 ? 8 : 0) +
-                                        25) == action,
+    check(managementActionAt(1000, 340 + action * 58) == action,
           "Management hit target must follow display order");
-  check(managementActionAt(1000, 560) == -1,
-        "Danger section separator must not activate");
+  check(managementActionAt(1000, 369) == -1,
+        "The gap between two actions must not activate anything");
   check(managementActionAt(1000, 690) == -1 && pauseActionAt(1000, 690) == -1,
         "Neither drawer keeps a strip of controls under its last row");
   check(confirmationChoiceAt(500, 426) == 0, "Cancel target preserved");
@@ -366,9 +368,11 @@ int main(int argc, char **argv) {
         "The display page rows are all clickable");
   // The core page gives every platform its own line, and the refresh button
   // sits on the heading line instead of inside one, so both answer a hit test.
-  check(settingsRowAt(5, 1000, 395, true) == 2,
+  // The rows start at 320 and are 38 tall on a 48 pitch, so 435 is the middle of
+  // the third line and 363 falls in the ten pixel gap above it.
+  check(settingsRowAt(5, 1000, 435, true) == 2,
         "The core list maps a click to its platform");
-  check(settingsRowAt(5, 1000, 323, true) == -1,
+  check(settingsRowAt(5, 1000, 363, true) == -1,
         "The gap between core rows activates nothing");
   check(settingsRowAt(5, 1000, 240, true) == -1,
         "The core heading line is not a row");
