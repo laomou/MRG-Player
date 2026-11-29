@@ -273,6 +273,8 @@ The keys in the strip follow the bindings. Outside a game the keys bound to the 
 
 Dialogs are the one place with no key hints: they are just two buttons, cancel on the left and the confirming verb on the right, both focusable and clickable. Caption text never takes focus anywhere — it is the label of the control above it.
 
+The reasoning behind these rules — one focus ring per screen, no frames around action words, panels sized to their content, destructive rows marked by colour plus a hairline in the gap above them, copy measured before it ships — is in [docs/ui-design.md](docs/ui-design.md); the mechanical geometry and the code locations are in [docs/ui-style.md](docs/ui-style.md).
+
 ### Controls
 
 | Console action | Player 1 keyboard | Controller |

@@ -1,6 +1,7 @@
 # 界面交互与绘制约定
 
-这份文档记录 MRG Player 界面的**焦点模型**和**底部按钮条**的画法。改界面之前先读这里，
+这份文档记录 MRG Player 界面的**焦点模型**和**底部按钮条**的画法；每条规则背后的取舍、踩过的坑和决策记录
+在 [ui-design.md](ui-design.md)。改界面之前先读这里，
 因为几个屏幕（书架、设置、核心页、管理抽屉、暂停菜单、对话框）共用同一套规则，改一处就得四处对得上。
 
 ## 1. 焦点只落在"容器"上
@@ -55,12 +56,15 @@
 
 - 面板高度 = 头部 + 内容行数（含分组间距），不预留底部页脚的高度；上下留白相等，卡片竖直居中。
 - 条目只有标题（和可选的说明行），**不画键位图标**：图标要占一列固定宽度，会把标题挤歪。
+- 破坏性分组（如 REMOVE FROM LIBRARY / DELETE SAVE DATA）上方画一条 1px 的分隔线，位置取**上一行底板底边与下一行顶边的中点**，
+  不要写固定偏移：行距只有 8px，偏移一大会压进上一行的底板，看起来像那一行背景里凭空多出条线。
 - 抽屉打开时书架右上角的胶囊和页脚一起收起——模态层里没有可点的背景控件。
 
 ## 4. 所有页面统一的行为
 
 1. 左 = 选项 / 返回，右 = 确定；书架按钮条、设置页按钮条、对话框按钮都是这个顺序。
-2. 一屏一个焦点环，焦点变化时有 120ms 淡入，不闪。
+2. 一屏一个焦点环，焦点变化时有 120ms 淡入，不闪。环画在控件外 3px、2px 粗，颜色恒为 `kFocusColor`（215,226,242），
+   不带辉光也不跟随页面主色——它回答的是"键去哪"，属于系统而不是内容。
 3. 鼠标命中和绘制共用同一份几何（同一套 `*Layout()` 函数），不允许各算各的坐标。
 4. 列表行（暂停菜单、管理抽屉、核心列表）自己不画键位图标；这些界面的条目里已经有 CANCEL / CONTINUE /
    RETURN HOME，或那一行本身就是可调的值，所以底部也不画按钮条。
@@ -88,18 +92,30 @@
 PROMPT DEVICE 只影响启动器自己的界面。键盘与手柄各自的输入路径、以及这块反复坏掉的原因，
 见 [input.md](input.md)。
 
+## 4.2 画布尺寸
+
+- 桌面画布默认 1280x720，掌机（Brick 面板）是 1024x768，由 CMake 的 `MRG_CANVAS_WIDTH` / `MRG_CANVAS_HEIGHT` 决定
+  （CMakeLists.txt:46），编译期注入成 `kCanvasWidth` / `kCanvasHeight`。
+- 布局常量一律从这两个值推导，不要在 `*Layout()` 里写 1280 / 720 这类字面量：同一份布局要在两种画布上都对得上。
+- `tests/UiRenderingTest.cpp` 的像素断言只在 1280x720 下执行（画布尺寸不符就整段跳过），所以本地用 1024x768 的 build
+  跑测试永远看不到这类失败，复现 CI 必须用默认画布。
+
 ## 5. 代码位置
 
 | 东西 | 位置 |
 |---|---|
-| 按钮条的测量、绘制 | `src/ui/Primitives.cpp`（`actionWidth` / `actionLayout` / `drawActionRow`） |
+| 底部按钮条的测量、绘制（图例，不是可聚焦行） | `src/ui/Primitives.cpp`（`actionWidth` / `actionLayout` / `drawActionRow`） |
+| 抽屉 / 暂停菜单的可聚焦行（标题 + 说明行） | `src/ui/Row.cpp`（`drawActionRow`、`ActionRowStyle`：底板 + 说明行 + 共享焦点环；行高、行距、圆角由各屏 `*Layout()` 给，抽屉是 50px / 8px / 12px，暂停菜单是 32px） |
+| 对话框的底板与两个按钮 | `src/ui/Dialog.cpp`（`drawDialog`、`DialogLayout`） |
 | 书架按钮条 | `src/ui/HomeScreen.cpp`（`footerHints`、`homeActionAt`） |
+| 书架网格（一行、第 5 张被画布右缘裁掉） | `src/ui/HomeScreen.cpp`（`homeLayout`、`gridCardBox`、`drawHome` 里的网格裁剪） |
 | 设置页按钮条 | `src/ui/SettingsScreen.cpp`（`settingsFooterHints`、`settingsFooterAt`） |
 | 焦点状态机 | `src/app/Application.cpp`（`HomeFocus`、`settingsNavigate`） |
 | 键位提示的解析 | `src/config/InputBindings.cpp`（`resolvePromptDevice`、`inputPrompts`、`controllerButtonPrompt`） |
 | 提示设备设置项 | `src/ui/SettingsScreen.cpp`（CONTROLLER 页的 PROMPT DEVICE 行） |
-| 暂停菜单 / DISPLAY / CORE OPTIONS 卡片 | src/ui/PauseMenuScreen.cpp（pauseLayout） |
-| 管理抽屉 | src/ui/GameManagementScreen.cpp（managementLayout） |
-| 对话框 | `src/ui/HomeScreen.cpp`（退出）、`src/ui/PauseMenuScreen.cpp`（断电）、`src/ui/GameManagementScreen.cpp`（移除/删档） |
+| 暂停菜单 / DISPLAY / CORE OPTIONS 卡片 | `src/ui/PauseMenuScreen.cpp`（pauseLayout） |
+| 管理抽屉 | `src/ui/GameManagementScreen.cpp`（managementLayout） |
+| 对话框的调用处 | `src/ui/HomeScreen.cpp`（退出）、`src/ui/PauseMenuScreen.cpp`（断电）、`src/ui/GameManagementScreen.cpp`（移除/删档） |
 
-改样式时优先只改 `Primitives.cpp` 里的常量和 `drawAction`，四个屏幕会一起跟上。
+改样式时优先只改这三处：`Primitives.cpp` 的常量与 `drawAction`（底部按钮条）、`Row.cpp` 的 `ActionRowStyle`
+（抽屉 / 暂停菜单的行）、`Dialog.cpp` 的 `DialogLayout`（对话框），其余屏幕会一起跟上。
