@@ -313,8 +313,9 @@ bool Updater::startInstall(std::string caBundle, bool allowInsecure) {
 bool Updater::writeApplyScript(std::string &scriptPath, std::string &error) const {
   scriptPath.clear();
   error.clear();
-  if (state_ == nullptr || state_->version.empty() ||
-      !state_->done.load(std::memory_order_acquire)) {
+  if (state_ == nullptr || state_->version.empty()) {
+    // Not gated on done: poll() clears it once the result has been handed over,
+    // and the apply press happens after that.
     error = "No update is ready";
     return false;
   }
