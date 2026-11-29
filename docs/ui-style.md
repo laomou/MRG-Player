@@ -108,6 +108,7 @@ PROMPT DEVICE 只影响启动器自己的界面。键盘与手柄各自的输入
 | 抽屉 / 暂停菜单的可聚焦行（标题 + 说明行） | `src/ui/Row.cpp`（`drawActionRow`、`ActionRowStyle`：底板 + 说明行 + 共享焦点环；行高、行距、圆角由各屏 `*Layout()` 给，抽屉是 50px / 8px / 12px，暂停菜单是 32px） |
 | 对话框的底板与两个按钮 | `src/ui/Dialog.cpp`（`drawDialog`、`DialogLayout`） |
 | 书架按钮条 | `src/ui/HomeScreen.cpp`（`footerHints`、`homeActionAt`） |
+| 书架网格（一行、第 5 张被画布右缘裁掉） | `src/ui/HomeScreen.cpp`（`homeLayout`、`gridCardBox`、`drawHome` 里的网格裁剪） |
 | 设置页按钮条 | `src/ui/SettingsScreen.cpp`（`settingsFooterHints`、`settingsFooterAt`） |
 | 焦点状态机 | `src/app/Application.cpp`（`HomeFocus`、`settingsNavigate`） |
 | 键位提示的解析 | `src/config/InputBindings.cpp`（`resolvePromptDevice`、`inputPrompts`、`controllerButtonPrompt`） |
