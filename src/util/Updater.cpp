@@ -147,6 +147,9 @@ struct Updater::State {
   std::mutex mutex;
   UpdateStatus status;
   std::atomic<bool> done{false};
+  // Set while a worker is in flight. done says the result is ready; running says
+  // a phase is still going, so the next one has to wait.
+  std::atomic<bool> running{false};
 
   std::string currentVersion;
   std::string tag;
@@ -165,11 +168,12 @@ void Updater::completeOn(const std::shared_ptr<State> &state,
     state->status.version = version;
     state->status.message = message;
   }
+  state->running.store(false, std::memory_order_release);
   state->done.store(true, std::memory_order_release);
 }
 
 bool Updater::busy() const {
-  return state_ != nullptr && !state_->done.load(std::memory_order_acquire);
+  return state_ != nullptr && state_->running.load(std::memory_order_acquire);
 }
 
 bool Updater::poll(UpdateStatus &status) {
@@ -191,6 +195,7 @@ bool Updater::startCheck(std::string currentVersion, Paths paths,
   state->currentVersion = currentVersion;
   state->paths = std::move(paths);
   state->status.phase = UpdatePhase::Checking;
+  state->running.store(true, std::memory_order_release);
   state_ = state;
 
   io::DownloadOptions options;
@@ -249,6 +254,7 @@ bool Updater::startInstall(std::string caBundle, bool allowInsecure) {
   state->version = state_->version;
   state->status.phase = UpdatePhase::Downloading;
   state->status.version = state->version;
+  state->running.store(true, std::memory_order_release);
   state_ = state;
 
   io::DownloadOptions options;
