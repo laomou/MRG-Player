@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <cmath>
@@ -34,6 +35,7 @@
 #include "runtime/libretro/CoreDiscovery.hpp"
 #include "runtime/libretro/CoreInstaller.hpp"
 #include "util/ImageFile.hpp"
+#include "util/Updater.hpp"
 #include "util/Utf8Path.hpp"
 #include "ui/CoverCache.hpp"
 #include "ui/GameManagementScreen.hpp"
@@ -1203,6 +1205,64 @@ int Application::run(int argc, char **argv) {
     bannerMessage = message;
     bannerUntil = SDL_GetTicks64() + duration;
   };
+  // The About page has nothing to edit, so its confirm key asks GitHub instead:
+  // check, then download, then hand the swap to a script that outlives us.
+  util::Updater updater;
+  util::UpdateStatus updateStatus;
+  auto currentPakDirectory = [&] {
+    std::string directory = config::executableDirectory();
+    while (!directory.empty() &&
+           (directory.back() == '/' || directory.back() == '\\'))
+      directory.pop_back();
+    return directory;
+  };
+  auto triggerUpdate = [&] {
+    util::Updater::Paths paths;
+    paths.pakDirectory = currentPakDirectory();
+    paths.workDirectory = config::dataSubdirectory("update", "");
+    const std::string bundle = config::certificateBundlePath();
+    const bool insecure = bundle.empty();
+    switch (updateStatus.phase) {
+    case util::UpdatePhase::Available:
+      if (updater.startInstall(bundle, insecure))
+        showBanner("Downloading update...", 3000);
+      break;
+    case util::UpdatePhase::Staged: {
+      std::string script;
+      std::string scriptError;
+      if (!updater.writeApplyScript(script, scriptError)) {
+        showBanner(scriptError, 3000);
+        break;
+      }
+      const std::string command = "sh " + script + " >/dev/null 2>&1 &";
+      if (std::system(command.c_str()) != 0) {
+        showBanner("Cannot start the update", 3000);
+        break;
+      }
+      requestExit();
+      break;
+    }
+    default:
+      if (updater.startCheck(MRG_VERSION, paths, bundle, insecure))
+        showBanner("Checking for updates...", 3000);
+      break;
+    }
+  };
+  auto updateBannerText = [&](const util::UpdateStatus &status) {
+    switch (status.phase) {
+    case util::UpdatePhase::UpToDate:
+      return std::string("Already up to date");
+    case util::UpdatePhase::Available:
+      return status.version + " is available";
+    case util::UpdatePhase::Staged:
+      return std::string("Ready to install; confirm again to apply");
+    case util::UpdatePhase::Failed:
+      return status.message.empty() ? std::string("Update check failed")
+                                    : status.message;
+    default:
+      return std::string();
+    }
+  };
   // Choosing a platform never downloads anything. The confirm key installs a
   // missing core and shows the details of an installed one, so a stray press on
   // the page cannot cost a multi-megabyte download it already has.
@@ -1298,7 +1358,10 @@ int Application::run(int argc, char **argv) {
       bindingCapture = true;
       return;
     }
-    applySetting(1);
+    if (settingCategory == 7)
+      triggerUpdate();
+    else
+      applySetting(1);
   };
   auto settingsFooter = [&] {
     return ui::settingsFooterHints(settingCategory, settingRow, coreRows,
@@ -2912,6 +2975,16 @@ int Application::run(int argc, char **argv) {
       heldMoveDirection = 0;
     }
 
+    {
+      util::UpdateStatus polled;
+      if (updater.poll(polled)) {
+        updateStatus = polled;
+        const std::string text = updateBannerText(polled);
+        if (!text.empty())
+          showBanner(text, 3000);
+        menuDirty = true;
+      }
+    }
     const config::InputPrompts prompts = currentPrompts();
     // One ring, one control: the key names whichever control currently owns
     // the focus, and moving to a different one restarts the fade.
