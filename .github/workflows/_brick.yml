@@ -137,7 +137,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${{ steps.v.outputs.version }}"
-          (cd build-brick/pak && zip -qry "$GITHUB_WORKSPACE/mrg-player-$VERSION-trimui-brick.zip" MRG.pak)
+          (cd build-brick/pak && zip -qry "$GITHUB_WORKSPACE/mrg-player-$VERSION-trimui-brick.zip" MRGPlayer)
           ls -l "mrg-player-$VERSION-trimui-brick.zip"
 
       - uses: actions/upload-artifact@v4
