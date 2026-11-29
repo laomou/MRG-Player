@@ -133,7 +133,7 @@ constexpr Entry kText[]{
     {"FAILED TO DELETE SAVE DATA", "删除保存数据失败"},
     {"ADD TO FAVORITES", "添加到收藏"},
     {"REMOVE FROM FAVORITES", "取消收藏"},
-    {"KEEP THIS GAME AT THE FRONT OF THE LIBRARY", "将此游戏置于游戏库前列"},
+    {"KEEP IT AT THE TOP OF THE LIBRARY", "将此游戏置于游戏库前列"},
     {"GAME PAUSED", "游戏已暂停"},
     {"CONTINUE", "继续游戏"},
     {"SAVE STATE", "保存即时存档"},
