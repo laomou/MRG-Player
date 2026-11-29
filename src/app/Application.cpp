@@ -1230,8 +1230,8 @@ int Application::run(int argc, char **argv) {
     const bool insecure = bundle.empty();
     switch (updateStatus.phase) {
     case util::UpdatePhase::Available:
-      if (updater.startInstall(bundle, insecure))
-        showBanner("Downloading update...", 3000);
+      if (!updater.startInstall(bundle, insecure))
+        showBanner("The update did not start", 3000);
       break;
     case util::UpdatePhase::Staged: {
       std::string script;
@@ -1251,6 +1251,8 @@ int Application::run(int argc, char **argv) {
     default:
       if (updater.startCheck(MRG_VERSION, paths, bundle, insecure))
         showBanner("Checking for updates...", 3000);
+      else
+        showBanner("The check did not start", 3000);
       break;
     }
   };
