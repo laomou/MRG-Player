@@ -108,10 +108,14 @@ constexpr int kInstallerRowCount = 5;
 // The core page gives every platform one 48 pixel line on a 56 pixel pitch,
 // with the installed counter and the refresh button on the heading line. The
 // columns are fixed so the platform name, the core file, and the status never
-// wander between rows.
-constexpr int kCoreRowY = 280;
+// wander between rows. Five platforms leave a lot of the page empty, so the
+// table sits low enough to balance the heading above it against the footer
+// below instead of hugging the top and leaving one wide hole.
+constexpr int kCoreRowY = 320;
 constexpr int kCoreRowStep = 48;
 constexpr int kCoreRowHeight = 38;
+// The captions sit this far above the first row, clear of its rounded plate.
+constexpr int kCoreCaptionLift = 26;
 constexpr int kCoreRefreshY = 208;
 constexpr int kCoreRefreshWidth = 117;
 constexpr int kCoreRefreshHeight = 34;
@@ -752,14 +756,15 @@ void drawSettings(SDL_Renderer *renderer, const AppSettings &settings,
                SDL_Color{232, 238, 246, 255}, refreshRing, focusOpacity);
 
     // Column captions: the status column is right aligned to the same edge the
-    // pills below it use.
-    text(renderer, kTrackX + 22, kCoreRowY - 18,
+    // pills below it use. They sit clear of the first row's plate: a caption
+    // two pixels above a rounded, filled row reads as if the row covers it.
+    text(renderer, kTrackX + 22, kCoreRowY - kCoreCaptionLift,
          tr(TextId::ColumnPlatform, language), 1, {120, 140, 162, 255});
-    text(renderer, kCoreColumnCoreX, kCoreRowY - 18,
+    text(renderer, kCoreColumnCoreX, kCoreRowY - kCoreCaptionLift,
          tr(TextId::ColumnCore, language), 1, {120, 140, 162, 255});
     const std::string statusCaption = tr(TextId::ColumnStatus, language);
-    text(renderer, kCorePillRight - textWidth(statusCaption, 1), kCoreRowY - 18,
-         statusCaption, 1, {120, 140, 162, 255});
+    text(renderer, kCorePillRight - textWidth(statusCaption, 1),
+         kCoreRowY - kCoreCaptionLift, statusCaption, 1, {120, 140, 162, 255});
 
     for (int index = 0; index < kInstallerRowCount; ++index) {
       const Rect bounds = kCoreRows.item(index);

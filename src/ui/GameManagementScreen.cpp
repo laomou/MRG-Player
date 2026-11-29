@@ -40,18 +40,25 @@ const ManagementLayout &managementLayout() {
     constexpr float kPanelWidth = 442.0f;
     const float width = static_cast<float>(kCanvasWidth);
     const float height = static_cast<float>(kCanvasHeight);
-    // The drawer is exactly as tall as its six rows: it floats in the middle of
+    // The drawer is exactly as tall as its four rows: it floats in the middle of
     // the canvas instead of running the full height with a hole under the last
     // action, where the footer legend used to live.
     constexpr float kTopInset = 29.0f;
     constexpr float kBottomInset = 24.0f;
     constexpr float kHeaderHeight = 103.0f;
     constexpr float kGap = 13.0f;
-    constexpr float kRowsTop = 61.0f;
+    // The rows start just under the header rule. Anything larger reads as a hole
+    // between the game's name and its first action.
+    constexpr float kRowsTop = 14.0f;
     constexpr float kRowHeight = 50.0f;
     constexpr float kRowGap = 8.0f;
     constexpr float kSectionGap = 8.0f;
-    constexpr float kPanelHeight = 520.0f;
+    // Top inset + header + the gap under it + rows + bottom inset, so the panel
+    // hugs its content instead of carrying empty space at either end.
+    constexpr float kPanelHeight =
+        kTopInset + kHeaderHeight + kGap + kRowsTop +
+        kManagementActionCount * kRowHeight +
+        (kManagementActionCount - 1) * kRowGap + kBottomInset;
     const Rect bounds{width - kMargin - kPanelWidth, (height - kPanelHeight) / 2,
                       kPanelWidth, kPanelHeight};
     const PanelLayout panel = panelLayout(
