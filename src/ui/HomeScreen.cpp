@@ -452,13 +452,17 @@ void drawHome(SDL_Renderer *renderer, int selectedGame, Uint64 toastUntil, std::
   const int pageCount = std::max(1, (cellCount + kHomePageSize - 1) / kHomePageSize);
   const int page = std::clamp(selectedGame / kHomePageSize, 0, pageCount - 1);
   // The clip runs to the screen edge, not to the right margin, because the
-  // fifth card is meant to be cut in half by the panel edge.
+  // fifth card is meant to be cut in half by the panel edge. The selected card
+  // grows four percent around its centre and its focus ring sits three pixels
+  // outside that, so the clip keeps a margin wider than the grid gap: cutting
+  // at half the gap trimmed the ring's left edge down to nothing.
+  constexpr float kShelfClipInset = 12.0f;
   const SDL_Rect gridClip{
-      static_cast<int>(layout.gridX - layout.gridGap * 0.5f),
-      static_cast<int>(layout.gridTop - layout.gridGap),
+      static_cast<int>(layout.gridX - kShelfClipInset),
+      static_cast<int>(layout.gridTop - kShelfClipInset),
       kCanvasWidth - static_cast<int>(layout.gridX) +
-          static_cast<int>(layout.gridGap),
-      static_cast<int>(layout.cardHeight + layout.gridGap * 2.0f)};
+          static_cast<int>(kShelfClipInset),
+      static_cast<int>(layout.cardHeight + kShelfClipInset * 2.0f)};
   SDL_RenderSetClipRect(renderer, &gridClip);
   for (int slot = 0; slot < kHomePageSize; ++slot) {
     const int index = page * kHomePageSize + slot;
