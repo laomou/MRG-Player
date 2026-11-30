@@ -676,7 +676,7 @@ void drawMoreGames(SDL_Renderer *renderer,
                    const std::vector<std::size_t> &order, int cursor,
                    float rowOffset, i18n::Language language,
                    const config::InputPrompts &prompts, float focusOpacity,
-                   SDL_Color accent, CoverSource *covers) {
+                   SDL_Color accent, CoverSource *covers, bool showFooter) {
   using i18n::TextId;
   using i18n::tr;
   const MoreLayout layout = moreLayout();
@@ -817,15 +817,19 @@ void drawMoreGames(SDL_Renderer *renderer,
          playTime, 1, {232, 236, 244, 255});
   }
 
-  fill(renderer, layout.marginX, dividerY, layout.rowRight - layout.marginX, 1,
-       {255, 255, 255, 24});
-  std::vector<Hint> hints;
-  hints.push_back({tr(TextId::HintOptions, language), prompts.options, false});
-  hints.push_back({tr(TextId::Back, language), prompts.back, false});
-  hints.push_back(
-      {tr(TextId::ConfirmControl, language), prompts.confirm, true});
-  drawActionRow(renderer, layout.rowRight,
-                static_cast<float>(kCanvasHeight) - 60.0f, hints);
+  // The wall's legend only speaks for the wall: the management drawer covers
+  // the same strip with its own hints, so the caller can turn this one off.
+  if (showFooter) {
+    fill(renderer, layout.marginX, dividerY,
+         layout.rowRight - layout.marginX, 1, {255, 255, 255, 24});
+    std::vector<Hint> hints;
+    hints.push_back({tr(TextId::HintOptions, language), prompts.options, false});
+    hints.push_back({tr(TextId::Back, language), prompts.back, false});
+    hints.push_back(
+        {tr(TextId::ConfirmControl, language), prompts.confirm, true});
+    drawActionRow(renderer, layout.rowRight,
+                  static_cast<float>(kCanvasHeight) - 60.0f, hints);
+  }
 }
 
 bool libraryPillVisible() {
