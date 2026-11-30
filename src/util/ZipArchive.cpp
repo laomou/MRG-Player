@@ -134,6 +134,16 @@ bool ZipEntry::isDirectory() const noexcept {
   return !name.empty() && (name.back() == '/' || name.back() == '\\');
 }
 
+int ZipEntry::unixPermissions() const noexcept {
+  const std::uint32_t mode = externalAttributes >> 16;
+  // Only a regular file carries a mode worth restoring: directories are made
+  // by the unpacker and a zero means the archive came from a system that does
+  // not record one.
+  if ((mode & 0170000U) != 0100000U)
+    return 0;
+  return static_cast<int>(mode & 0777U);
+}
+
 bool ZipArchive::open(const std::string &path, std::string &error) {
   error.clear();
   bytes_.clear();
@@ -191,6 +201,7 @@ bool ZipArchive::open(const std::string &path, std::string &error) {
     entry.compressedSize = read32(header + 20);
     entry.uncompressedSize = read32(header + 24);
     entry.localHeaderOffset = read32(header + 42);
+    entry.externalAttributes = read32(header + 38);
     entry.name.assign(reinterpret_cast<const char *>(header + 46), nameLength);
     entries_.push_back(std::move(entry));
     position += 46 + nameLength + extraLength + commentLength;

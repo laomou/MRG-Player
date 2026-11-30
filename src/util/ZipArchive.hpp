@@ -16,8 +16,15 @@ struct ZipEntry {
   std::uint32_t compressedSize = 0;
   std::uint32_t uncompressedSize = 0;
   std::uint32_t localHeaderOffset = 0;
+  // Set on entries written by a Unix zip: the upper half is the st_mode the
+  // file had when it was packed, which is how a launcher keeps its +x.
+  std::uint32_t externalAttributes = 0;
 
   [[nodiscard]] bool isDirectory() const noexcept;
+
+  // The permission bits recorded by a Unix zip, or zero when the archive does
+  // not carry any (a zip written on Windows only has hidden/read-only flags).
+  [[nodiscard]] int unixPermissions() const noexcept;
 };
 
 // A small read-only zip reader for the ROMs players download as archives. It
