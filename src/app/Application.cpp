@@ -522,6 +522,22 @@ int Application::run(int argc, char **argv) {
   // The core page's refresh button is reached by pressing up from the first
   // row; while it holds the keys the rows draw no focus ring.
   bool coreRefreshFocused = false;
+  enum class SettingsNav { Up, Down, Left, Right, Confirm, Cancel };
+  enum class SettingsRepeatSource { None, Keyboard, ControllerButton, ControllerAxis };
+  struct SettingsRepeatState {
+    SettingsRepeatSource source = SettingsRepeatSource::None;
+    int code = 0;
+    SettingsNav nav = SettingsNav::Up;
+    bool adjust = false;
+    Uint64 next = 0;
+  };
+  // Menus repeat a held direction after a short delay, then at a steady rate.
+  // Keeping the timer here covers pads that report a d-pad press only once and
+  // sticks that do not keep sending motion events while they are held.
+  constexpr Uint64 kSettingsRepeatDelayMs = 350;
+  constexpr Uint64 kSettingsRepeatIntervalMs = 90;
+  SettingsRepeatState settingsRepeat;
+  auto clearSettingsRepeat = [&] { settingsRepeat = SettingsRepeatState{}; };
   bool rewindHeld = false;
 #if defined(MRG_ENABLE_SMOKE_TESTS)
   const Uint64 smokeSettingsStart = SDL_GetTicks64();
@@ -859,6 +875,7 @@ int Application::run(int argc, char **argv) {
   // Opening the settings screen always re-reads the installed cores, so the
   // page is populated whether it was reached by key, pad, or mouse.
   auto openSettings = [&] {
+    clearSettingsRepeat();
     refreshCoreRows();
     coreRefreshFocused = false;
     settingsRailFocus = true;
@@ -1204,7 +1221,6 @@ int Application::run(int argc, char **argv) {
       settingRow = id;
     }
   };
-  enum class SettingsNav { Up, Down, Left, Right, Confirm, Cancel };
   // What enter does on the focused row -- or on the footer's action button,
   // which names exactly this. One implementation, so the two cannot drift.
   auto activateSettingsRow = [&] {
@@ -1232,6 +1248,8 @@ int Application::run(int argc, char **argv) {
                                    currentPrompts());
   };
   auto settingsNavigate = [&](SettingsNav nav) {
+    if (nav == SettingsNav::Confirm || nav == SettingsNav::Cancel)
+      clearSettingsRepeat();
     ui::FocusGrid grid = currentSettingsControls();
     if (nav == SettingsNav::Cancel) {
       bindingCapture.reset();
@@ -1265,6 +1283,45 @@ int Application::run(int argc, char **argv) {
       return;
     }
     activateSettingsRow();
+  };
+  auto beginSettingsRepeat = [&](SettingsRepeatSource source, int code,
+                                 SettingsNav nav, bool adjust) {
+    if (screen != Screen::Settings || quitConfirm || bindingCapture) {
+      clearSettingsRepeat();
+      return;
+    }
+    if (settingsRepeat.source == source && settingsRepeat.code == code)
+      return;
+    settingsRepeat.source = source;
+    settingsRepeat.code = code;
+    settingsRepeat.nav = nav;
+    settingsRepeat.adjust = adjust;
+    settingsRepeat.next = SDL_GetTicks64() + kSettingsRepeatDelayMs;
+    if (adjust)
+      applySetting(nav == SettingsNav::Left ? -1 : 1);
+    else
+      settingsNavigate(nav);
+  };
+  auto stopSettingsRepeat = [&](SettingsRepeatSource source, int code) {
+    if (settingsRepeat.source == source && settingsRepeat.code == code)
+      clearSettingsRepeat();
+  };
+  auto updateSettingsRepeat = [&] {
+    if (settingsRepeat.source == SettingsRepeatSource::None)
+      return false;
+    if (screen != Screen::Settings || quitConfirm || bindingCapture) {
+      clearSettingsRepeat();
+      return false;
+    }
+    const Uint64 now = SDL_GetTicks64();
+    if (now < settingsRepeat.next)
+      return false;
+    if (settingsRepeat.adjust)
+      applySetting(settingsRepeat.nav == SettingsNav::Left ? -1 : 1);
+    else
+      settingsNavigate(settingsRepeat.nav);
+    settingsRepeat.next = now + kSettingsRepeatIntervalMs;
+    return true;
   };
   // The frame is grabbed after the scene is drawn and before it is presented,
   // so the file always matches what the player is looking at.
@@ -1856,8 +1913,6 @@ int Application::run(int argc, char **argv) {
     if (screen == Screen::Home)
       ui::moveSelection(selectedGame, direction,
                         ui::homeSlotCount(gameLibrary));
-    else if (screen == Screen::Settings)
-      applySetting(direction);
     else if (screen == Screen::Management &&
              managementDialog != ui::ManagementDialog::Menu &&
              managementDialog != ui::ManagementDialog::Info)
@@ -1987,6 +2042,9 @@ int Application::run(int argc, char **argv) {
         continue;
       }
       if (event.type == SDL_CONTROLLERDEVICEREMOVED) {
+        if (settingsRepeat.source == SettingsRepeatSource::ControllerButton ||
+            settingsRepeat.source == SettingsRepeatSource::ControllerAxis)
+          clearSettingsRepeat();
         if (controller != nullptr &&
             instanceIdOf(controller) == event.cdevice.which) {
           SDL_GameControllerClose(controller);
@@ -2018,6 +2076,9 @@ int Application::run(int argc, char **argv) {
         continue;
       }
       if (event.type == SDL_JOYDEVICEREMOVED) {
+        if (settingsRepeat.source == SettingsRepeatSource::ControllerButton ||
+            settingsRepeat.source == SettingsRepeatSource::ControllerAxis)
+          clearSettingsRepeat();
         if (brickJoystick != nullptr &&
             SDL_JoystickInstanceID(brickJoystick) == event.jdevice.which) {
           SDL_JoystickClose(brickJoystick);
@@ -2036,6 +2097,7 @@ int Application::run(int argc, char **argv) {
           event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
         if (session.runtime())
           session.runtime()->releaseInput();
+        clearSettingsRepeat();
       }
 
       // The quit dialog is modal: it takes every event from every device, and
@@ -2480,6 +2542,9 @@ int Application::run(int argc, char **argv) {
           else if (key == SDLK_ESCAPE || key == SDLK_b)
             screen = Screen::Home;
         } else if (screen == Screen::Settings) {
+          if (key != SDLK_LEFT && key != SDLK_RIGHT && key != SDLK_UP &&
+              key != SDLK_DOWN)
+            clearSettingsRepeat();
           if (key == SDLK_r && settingCategory == 3 && !settingsRailFocus) {
             settings.input = config::defaultInputBindings();
             if (session.runtime())
@@ -2491,13 +2556,17 @@ int Application::run(int argc, char **argv) {
           } else if (key == SDLK_ESCAPE || key == SDLK_b) {
             settingsNavigate(SettingsNav::Cancel);
           } else if (key == SDLK_LEFT) {
-            settingsNavigate(SettingsNav::Left);
+            beginSettingsRepeat(SettingsRepeatSource::Keyboard, key,
+                                SettingsNav::Left, false);
           } else if (key == SDLK_RIGHT) {
-            settingsNavigate(SettingsNav::Right);
+            beginSettingsRepeat(SettingsRepeatSource::Keyboard, key,
+                                SettingsNav::Right, false);
           } else if (key == SDLK_UP) {
-            settingsNavigate(SettingsNav::Up);
+            beginSettingsRepeat(SettingsRepeatSource::Keyboard, key,
+                                SettingsNav::Up, false);
           } else if (key == SDLK_DOWN) {
-            settingsNavigate(SettingsNav::Down);
+            beginSettingsRepeat(SettingsRepeatSource::Keyboard, key,
+                                SettingsNav::Down, false);
           } else if (key == SDLK_RETURN || key == SDLK_SPACE) {
             settingsNavigate(SettingsNav::Confirm);
           }
@@ -2534,7 +2603,13 @@ int Application::run(int argc, char **argv) {
         }
         break;
       }
+      case SDL_KEYUP:
+        stopSettingsRepeat(
+            SettingsRepeatSource::Keyboard,
+            config::launcherMenuKey(settings.input, event.key.keysym.sym));
+        break;
       case SDL_MOUSEBUTTONDOWN: {
+        clearSettingsRepeat();
         float x = 0.0f;
         float y = 0.0f;
         ui::windowToCanvas(event.button.x, event.button.y, x, y);
@@ -2647,6 +2722,7 @@ int Application::run(int argc, char **argv) {
         break;
       }
       case SDL_MOUSEWHEEL:
+        clearSettingsRepeat();
         // The wheel scrolls the shelf, so it belongs to the shelf: with the
         // ring on a pill it does nothing.
         if (screen == Screen::Home && homeFocus == ui::HomeFocus::Cards) {
@@ -2745,17 +2821,27 @@ int Application::run(int argc, char **argv) {
                    button == SDL_CONTROLLER_BUTTON_BACK)
             screen = Screen::Home;
         } else if (screen == Screen::Settings) {
-          if (event.cbutton.button == SDL_CONTROLLER_BUTTON_B ||
+          const Uint8 button = event.cbutton.button;
+          if (button != SDL_CONTROLLER_BUTTON_DPAD_LEFT &&
+              button != SDL_CONTROLLER_BUTTON_DPAD_RIGHT &&
+              button != SDL_CONTROLLER_BUTTON_DPAD_UP &&
+              button != SDL_CONTROLLER_BUTTON_DPAD_DOWN)
+            clearSettingsRepeat();
+          if (button == SDL_CONTROLLER_BUTTON_B ||
               event.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) {
             settingsNavigate(SettingsNav::Cancel);
-          } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_LEFT) {
-            settingsNavigate(SettingsNav::Left);
-          } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) {
-            settingsNavigate(SettingsNav::Right);
-          } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_UP) {
-            settingsNavigate(SettingsNav::Up);
-          } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_DOWN) {
-            settingsNavigate(SettingsNav::Down);
+          } else if (button == SDL_CONTROLLER_BUTTON_DPAD_LEFT) {
+            beginSettingsRepeat(SettingsRepeatSource::ControllerButton, button,
+                                SettingsNav::Left, false);
+          } else if (button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) {
+            beginSettingsRepeat(SettingsRepeatSource::ControllerButton, button,
+                                SettingsNav::Right, false);
+          } else if (button == SDL_CONTROLLER_BUTTON_DPAD_UP) {
+            beginSettingsRepeat(SettingsRepeatSource::ControllerButton, button,
+                                SettingsNav::Up, false);
+          } else if (button == SDL_CONTROLLER_BUTTON_DPAD_DOWN) {
+            beginSettingsRepeat(SettingsRepeatSource::ControllerButton, button,
+                                SettingsNav::Down, false);
           } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_A) {
             settingsNavigate(SettingsNav::Confirm);
           } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_Y &&
@@ -2796,7 +2882,36 @@ int Application::run(int argc, char **argv) {
             managementDialog = ui::ManagementDialog::Menu;
         }
         break;
-      case SDL_CONTROLLERAXISMOTION:
+      case SDL_CONTROLLERBUTTONUP:
+        stopSettingsRepeat(SettingsRepeatSource::ControllerButton,
+                           event.cbutton.button);
+        break;
+      case SDL_CONTROLLERAXISMOTION: {
+        if (screen == Screen::Settings && !quitConfirm && !bindingCapture &&
+            (event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX ||
+             event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY)) {
+          const int direction = event.caxis.value < -22000
+                                    ? -1
+                                    : (event.caxis.value > 22000 ? 1 : 0);
+          if (direction == 0) {
+            if (settingsRepeat.source == SettingsRepeatSource::ControllerAxis &&
+                settingsRepeat.code / 2 == event.caxis.axis)
+              clearSettingsRepeat();
+            break;
+          }
+          const int code = event.caxis.axis * 2 + (direction > 0 ? 1 : 0);
+          if (event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
+            beginSettingsRepeat(
+                SettingsRepeatSource::ControllerAxis, code,
+                direction < 0 ? SettingsNav::Left : SettingsNav::Right, true);
+          } else {
+            beginSettingsRepeat(
+                SettingsRepeatSource::ControllerAxis, code,
+                direction < 0 ? SettingsNav::Up : SettingsNav::Down, false);
+          }
+          lastAxisMove = SDL_GetTicks64();
+          break;
+        }
         if (SDL_GetTicks64() - lastAxisMove > 240) {
           const int direction = event.caxis.value < -22000
                                     ? -1
@@ -2822,17 +2937,19 @@ int Application::run(int argc, char **argv) {
           }
         }
         break;
+      }
       default:
         break;
       }
     }
 
     syncSettingsLayout();
+    if (updateSettingsRepeat())
+      menuDirty = true;
 
     // Everything the tilt produced has been handled above; a stick that is still
     // held keeps stepping the menu here, because no further axis event arrives.
-    if (screen == Screen::Home || screen == Screen::Settings ||
-        screen == Screen::Management) {
+    if (screen == Screen::Home || screen == Screen::Management) {
       const int stick = menuStickDirection();
       const Uint64 now = SDL_GetTicks64();
       if (stick == 0) {
