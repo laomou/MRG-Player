@@ -2638,8 +2638,10 @@ int Application::run(int argc, char **argv) {
             settingsNavigate(SettingsNav::Confirm);
           }
         } else if (managementDialog == ui::ManagementDialog::Menu) {
+          // The drawer goes back to whatever opened it, so the wall keeps its
+          // cursor instead of dropping the player on the shelf.
           if (key == SDLK_ESCAPE || key == SDLK_b)
-            screen = Screen::Home;
+            leaveManagement();
           else if (key == SDLK_UP)
             managementAction =
                 (managementAction - 1 + ui::kManagementActionCount) %
@@ -2719,7 +2721,7 @@ int Application::run(int argc, char **argv) {
         } else if (screen == Screen::Management) {
           if (event.button.button == SDL_BUTTON_RIGHT) {
             if (managementDialog == ui::ManagementDialog::Menu)
-              screen = Screen::Home;
+              leaveManagement();
             else
               managementDialog = ui::ManagementDialog::Menu;
           } else if (event.button.button == SDL_BUTTON_LEFT &&
@@ -2914,7 +2916,7 @@ int Application::run(int argc, char **argv) {
             executeManagementAction();
           else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_B ||
                    event.cbutton.button == SDL_CONTROLLER_BUTTON_BACK)
-            screen = Screen::Home;
+            leaveManagement();
         } else if (managementDialog == ui::ManagementDialog::Info) {
           if (event.cbutton.button == SDL_CONTROLLER_BUTTON_A ||
               event.cbutton.button == SDL_CONTROLLER_BUTTON_B ||
@@ -3168,11 +3170,20 @@ int Application::run(int argc, char **argv) {
                        resolvedControllerStyle(), coreRows, prompts,
                        settingsRailFocus, focusOpacity, coreRefreshFocused);
     } else if (selectedEntryAvailable()) {
-      ui::drawHome(renderer, selectedGame, toastUntil, toastMessage,
-                   settings.startupPage, currentLanguage(), gameLibrary,
-                   prompts, homeFocus, homePill, homeRow,
-                   focusOpacity, ui::accentColor(settings.accent), &coverCache,
-                   /*showFooter=*/false, /*showPills=*/false);
+      // The drawer sits over the page it was opened from. The wall opened it
+      // too, so the covers stay behind it instead of the shelf reappearing.
+      if (managementOrigin == Screen::More) {
+        ui::drawMoreGames(renderer, gameLibrary, moreOrder, moreCursor, moreRow,
+                          currentLanguage(), prompts, focusOpacity,
+                          ui::accentColor(settings.accent), &coverCache,
+                          /*showFooter=*/false);
+      } else {
+        ui::drawHome(renderer, selectedGame, toastUntil, toastMessage,
+                     settings.startupPage, currentLanguage(), gameLibrary,
+                     prompts, homeFocus, homePill, homeRow,
+                     focusOpacity, ui::accentColor(settings.accent), &coverCache,
+                     /*showFooter=*/false, /*showPills=*/false);
+      }
       ui::drawGameManagementOverlay(
           renderer,
           gameLibrary.entries()[static_cast<std::size_t>(selectedGame)],
