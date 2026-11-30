@@ -2551,10 +2551,16 @@ int Application::run(int argc, char **argv) {
         const SDL_Keycode key =
             config::launcherMenuKey(settings.input, event.key.keysym.sym);
         if (screen == Screen::Home) {
+          // Only the row that holds the ring answers a direction press. When
+          // the ring is on a pill the shelf keeps its card, instead of
+          // scrolling a card the player is not looking at.
+          const bool onCards = homeFocus == ui::HomeFocus::Cards;
           if ((key == SDLK_LEFT || key == SDLK_RIGHT) &&
-              homeFocus == ui::HomeFocus::Pills &&
-              ui::libraryPillVisible()) {
-            homePill = 1 - homePill;
+              homeFocus == ui::HomeFocus::Pills) {
+            // The handheld build hides the library pill, so there is nowhere
+            // for left and right to go: they must not reach the shelf.
+            if (ui::libraryPillVisible())
+              homePill = 1 - homePill;
           } else if ((key == SDLK_RETURN || key == SDLK_SPACE) &&
                      homeFocus == ui::HomeFocus::Pills) {
             if (homePill == 0 && ui::libraryPillVisible())
@@ -2563,30 +2569,33 @@ int Application::run(int argc, char **argv) {
               openSettings();
           } else if (key == SDLK_DOWN && homeFocus == ui::HomeFocus::Pills) {
             homeFocus = ui::HomeFocus::Cards;
-          } else if (key == SDLK_UP && homeFocus == ui::HomeFocus::Cards) {
+          } else if (key == SDLK_UP && onCards) {
             homeFocus = ui::HomeFocus::Pills;
             if (!ui::libraryPillVisible())
               homePill = 1;
-          } else if (key == SDLK_LEFT)
-            ui::moveSelection(selectedGame, -1,
-                              ui::homeSlotCount(gameLibrary));
-          else if (key == SDLK_RIGHT)
-            ui::moveSelection(selectedGame, 1,
-                              ui::homeSlotCount(gameLibrary));
-          else if (key == SDLK_PAGEUP || key == SDLK_PAGEDOWN) {
-            const int count = ui::homeSlotCount(gameLibrary);
-            const int direction = key == SDLK_PAGEDOWN ? 1 : -1;
-            selectedGame = std::clamp(
-                selectedGame + direction * ui::kHomeGameSlots, 0, count - 1);
-          } else if (key == SDLK_DELETE)
-            (void)openManagement(ui::ManagementDialog::ConfirmRemoveRom);
-          else if ((key == SDLK_x || key == SDLK_m) &&
-                   selectedEntryAvailable())
-            (void)openManagement(ui::ManagementDialog::Menu);
-          else if (key == SDLK_RETURN || key == SDLK_SPACE)
-            (void)startSelected();
-          else if (key == SDLK_ESCAPE)
+          } else if (key == SDLK_ESCAPE) {
             requestExit();
+          } else if (onCards) {
+            if (key == SDLK_LEFT)
+              ui::moveSelection(selectedGame, -1,
+                                ui::homeSlotCount(gameLibrary));
+            else if (key == SDLK_RIGHT)
+              ui::moveSelection(selectedGame, 1,
+                                ui::homeSlotCount(gameLibrary));
+            else if (key == SDLK_PAGEUP || key == SDLK_PAGEDOWN) {
+              const int count = ui::homeSlotCount(gameLibrary);
+              const int direction = key == SDLK_PAGEDOWN ? 1 : -1;
+              selectedGame =
+                  std::clamp(selectedGame + direction * ui::kHomeGameSlots, 0,
+                             count - 1);
+            } else if (key == SDLK_DELETE)
+              (void)openManagement(ui::ManagementDialog::ConfirmRemoveRom);
+            else if ((key == SDLK_x || key == SDLK_m) &&
+                     selectedEntryAvailable())
+              (void)openManagement(ui::ManagementDialog::Menu);
+            else if (key == SDLK_RETURN || key == SDLK_SPACE)
+              (void)startSelected();
+          }
         } else if (screen == Screen::More) {
           if (key == SDLK_LEFT)
             moveMoreCursor(-1, 0);
@@ -2775,7 +2784,9 @@ int Application::run(int argc, char **argv) {
         break;
       }
       case SDL_MOUSEWHEEL:
-        if (screen == Screen::Home) {
+        // The wheel scrolls the shelf, so it belongs to the shelf: with the
+        // ring on a pill it does nothing.
+        if (screen == Screen::Home && homeFocus == ui::HomeFocus::Cards) {
           if (event.wheel.x < 0 || event.wheel.y < 0)
             ui::moveSelection(selectedGame, 1,
                               ui::homeSlotCount(gameLibrary));
@@ -2797,58 +2808,54 @@ int Application::run(int argc, char **argv) {
         break;
       case SDL_CONTROLLERBUTTONDOWN:
         if (screen == Screen::Home) {
-          const bool left =
-              event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_LEFT;
-          const bool right =
-              event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT;
-          if ((left || right) && homeFocus == ui::HomeFocus::Pills &&
-              ui::libraryPillVisible()) {
-            homePill = 1 - homePill;
-          } else if (left) {
-            ui::moveSelection(selectedGame, -1,
-                              ui::homeSlotCount(gameLibrary));
-          } else if (right) {
-            ui::moveSelection(selectedGame, 1,
-                              ui::homeSlotCount(gameLibrary));
-          } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_UP) {
-            if (homeFocus == ui::HomeFocus::Cards) {
-              homeFocus = ui::HomeFocus::Pills;
-              if (!ui::libraryPillVisible())
-                homePill = 1;
-            }
-          } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_DOWN) {
-            if (homeFocus == ui::HomeFocus::Pills)
-              homeFocus = ui::HomeFocus::Cards;
-          } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_A) {
-            if (homeFocus == ui::HomeFocus::Pills) {
-              if (homePill == 0 && ui::libraryPillVisible())
-                chooseAndImportGame();
-              else
-                openSettings();
-            } else {
-              (void)startSelected();
-            }
-          } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_X ||
-                     event.cbutton.button == SDL_CONTROLLER_BUTTON_Y) {
-            const int moreSlot = ui::homeMoreSlot(gameLibrary);
-            if (moreSlot >= 0 && selectedGame == moreSlot)
-              openMoreManagement();
-            else if (selectedEntryAvailable())
-              (void)openManagement(ui::ManagementDialog::Menu);
-          } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_B ||
-                     event.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) {
+          // The pad follows the same rule as the keys: the ring names the row
+          // that answers, so a press on the pills never moves the shelf.
+          const bool onCards = homeFocus == ui::HomeFocus::Cards;
+          const bool onPills = homeFocus == ui::HomeFocus::Pills;
+          const Uint8 button = event.cbutton.button;
+          const bool left = button == SDL_CONTROLLER_BUTTON_DPAD_LEFT;
+          const bool right = button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT;
+          if ((left || right) && onPills) {
+            if (ui::libraryPillVisible())
+              homePill = 1 - homePill;
+          } else if (button == SDL_CONTROLLER_BUTTON_A && onPills) {
+            if (homePill == 0 && ui::libraryPillVisible())
+              chooseAndImportGame();
+            else
+              openSettings();
+          } else if (button == SDL_CONTROLLER_BUTTON_DPAD_UP && onCards) {
+            homeFocus = ui::HomeFocus::Pills;
+            if (!ui::libraryPillVisible())
+              homePill = 1;
+          } else if (button == SDL_CONTROLLER_BUTTON_DPAD_DOWN && onPills) {
+            homeFocus = ui::HomeFocus::Cards;
+          } else if (button == SDL_CONTROLLER_BUTTON_B ||
+                     button == SDL_CONTROLLER_BUTTON_BACK) {
             requestExit();
-          } else if (event.cbutton.button ==
-                         SDL_CONTROLLER_BUTTON_LEFTSHOULDER ||
-                     event.cbutton.button ==
-                         SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) {
-            const int count = ui::homeSlotCount(gameLibrary);
-            const int direction =
-                event.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER
-                    ? 1
-                    : -1;
-            selectedGame = std::clamp(
-                selectedGame + direction * ui::kHomeGameSlots, 0, count - 1);
+          } else if (onCards) {
+            if (left)
+              ui::moveSelection(selectedGame, -1,
+                                ui::homeSlotCount(gameLibrary));
+            else if (right)
+              ui::moveSelection(selectedGame, 1,
+                                ui::homeSlotCount(gameLibrary));
+            else if (button == SDL_CONTROLLER_BUTTON_A)
+              (void)startSelected();
+            else if (button == SDL_CONTROLLER_BUTTON_X ||
+                     button == SDL_CONTROLLER_BUTTON_Y) {
+              const int moreSlot = ui::homeMoreSlot(gameLibrary);
+              if (moreSlot >= 0 && selectedGame == moreSlot)
+                openMoreManagement();
+              else if (selectedEntryAvailable())
+                (void)openManagement(ui::ManagementDialog::Menu);
+            } else if (button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER ||
+                       button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) {
+              const int count = ui::homeSlotCount(gameLibrary);
+              const int direction =
+                  button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER ? 1 : -1;
+              selectedGame = std::clamp(
+                  selectedGame + direction * ui::kHomeGameSlots, 0, count - 1);
+            }
           }
         } else if (screen == Screen::More) {
           const ui::MoreGrid grid = ui::moreGrid();
