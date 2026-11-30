@@ -696,7 +696,7 @@ void drawMoreGames(SDL_Renderer *renderer,
   style.accent = accent;
   // The wall is a plain page of art: no brand row and no header pills, so the
   // covers start high and the page keeps its height for the grid.
-  drawBackground(renderer, style, nullptr, /*scene=*/false);
+  drawBackground(renderer, style, nullptr);
 
   text(renderer, static_cast<int>(layout.marginX),
        static_cast<int>(std::round(kCanvasHeight * 28.0f / 768.0f)),
