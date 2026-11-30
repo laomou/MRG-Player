@@ -80,8 +80,7 @@ void drawSidebar(SDL_Renderer *renderer, const PauseLayout &layout,
                  SDL_Color accent) {
   const PanelLayout &panel = layout.panel;
   fill(renderer, 0, 0, kCanvasWidth, kCanvasHeight, {2, 5, 12, 64});
-  drawPanel(renderer, panel.bounds, 28, {12, 21, 37, 225},
-            panel.bounds.expanded(8, 0).translated(0, 8), {0, 0, 0, 45});
+  drawPanel(renderer, panel.bounds, 28, {12, 21, 37, 225});
   const Rect header = panel.header;
   rounded(renderer, header.x, header.y, 4, 32, 2, accent);
   text(renderer, header.x + 20, header.y + 2,

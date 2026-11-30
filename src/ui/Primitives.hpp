@@ -123,7 +123,7 @@ void drawSelectionPlate(SDL_Renderer *renderer, Rect bounds, float radius,
                         SDL_Color base, SDL_Color wash, bool selected,
                         bool focused, float focusOpacity = 1.0f);
 void drawPanel(SDL_Renderer *renderer, Rect bounds, float radius,
-               SDL_Color plate, Rect shadow, SDL_Color shadowColor);
+               SDL_Color plate);
 void drawChoiceButtons(SDL_Renderer *renderer, const LinearLayout &layout,
                        const std::array<std::string, 2> &labels, int choice,
                        SDL_Color accent,

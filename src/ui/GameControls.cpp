@@ -211,8 +211,7 @@ void drawControlHelp(SDL_Renderer *renderer, const ControlHelp &help, int page,
   const float x = panel.x + 32;
   const float right = panel.right() - 32;
   fill(renderer, 0, 0, kCanvasWidth, kCanvasHeight, {2, 5, 12, 160});
-  drawPanel(renderer, panel, 20, {12, 21, 37, 245},
-            panel.translated(0, 8), {0, 0, 0, 45});
+  drawPanel(renderer, panel, 20, {12, 21, 37, 245});
   text(renderer, x, panel.y + 27, tr(TextId::ControlHelp, language), 3, accent);
   drawSeparatedText(renderer, x, panel.y + 87, help.subtitle, 1,
                     {174, 188, 208, 255});

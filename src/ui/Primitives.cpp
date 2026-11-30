@@ -1107,28 +1107,10 @@ void drawSelectionPlate(SDL_Renderer *renderer, Rect bounds, float radius,
 }
 
 void drawPanel(SDL_Renderer *renderer, Rect bounds, float radius,
-               SDL_Color plate, Rect shadow, SDL_Color shadowColor) {
-  // A panel shadow is wider than the panel it sits under, so one flat plate
-  // draws a crisp second border around it. Four nested plates that step in
-  // toward the panel fade the shadow out instead.
-  constexpr int kShadowSteps = 4;
-  if (shadowColor.a > 0 && shadow.w > 0.0f && shadow.h > 0.0f) {
-    const auto lerp = [](float from, float to, float t) {
-      return from + (to - from) * t;
-    };
-    for (int step = kShadowSteps; step >= 1; --step) {
-      const float t = static_cast<float>(step) / kShadowSteps;
-      const float width = lerp(bounds.w, shadow.w, t);
-      SDL_Color shade = shadowColor;
-      shade.a = static_cast<Uint8>(
-          std::max(1L, std::lround(static_cast<float>(shadowColor.a) /
-                                   kShadowSteps)));
-      rounded(renderer, lerp(bounds.x, shadow.x, t),
-              lerp(bounds.y, shadow.y, t), width,
-              lerp(bounds.h, shadow.h, t),
-              radius + (width - bounds.w) * 0.5f, shade);
-    }
-  }
+               SDL_Color plate) {
+  // One flat plate, no shadow. A shadow wide enough to read at this size shows
+  // up as a second border, and a soft one still tints the plate it sits under,
+  // so the panel simply ends at its own rounded edge.
   rounded(renderer, bounds.x, bounds.y, bounds.w, bounds.h, radius, plate);
 }
 
