@@ -43,7 +43,7 @@ int gOutputHeight = 0;
 int gWindowWidth = 0;
 int gWindowHeight = 0;
 
-constexpr int kSubRows = 4;
+constexpr int kSubRows = 8;
 
 float deviceX(float value) {
   return gOffsetX + value * gScale - static_cast<float>(gBakeShiftX);
@@ -715,6 +715,55 @@ void circle(SDL_Renderer *renderer, int centerX, int centerY, int radius,
         static_cast<float>(color.a) * inside / kSubRows));
     span(renderer, cx - widest, cx + widest,
          static_cast<float>(firstRow + row), shade);
+  }
+}
+
+// The band between two concentric circles, filled row by row the way a disc is.
+// The row's two ends go through span(), so the outer and the inner edge are
+// softened in both directions; a band rounded to whole pixels stair-stepped
+// wherever its curve ran near 45 degrees.
+void ring(SDL_Renderer *renderer, float centerX, float centerY, float radius,
+          float thickness, SDL_Color color) {
+  if (renderer == nullptr || radius <= 0.0f || thickness <= 0.0f)
+    return;
+  const float cx = deviceX(centerX);
+  const float cy = deviceY(centerY);
+  const float r = deviceLength(radius);
+  const float t = deviceLength(thickness);
+  const float inner = std::max(0.0f, r - t * 0.5f);
+  const float outer = r + t * 0.5f;
+  const int firstRow = static_cast<int>(std::floor(cy - outer));
+  const int rows = std::max(1, static_cast<int>(std::ceil(outer * 2.0f)) + 1);
+  // The rows are sampled finely: a ring is a shallow curve, so its alpha ramp
+  // at the top and the bottom has half a pixel of travel to work with and
+  // needs more than one sample to read as a gradient instead of as steps.
+  constexpr int kRingSamples = 12;
+  for (int row = 0; row < rows; ++row) {
+    const float line = static_cast<float>(firstRow + row);
+    int covered = 0;
+    float widest = 0.0f;
+    float hole = 0.0f;
+    for (int part = 0; part < kRingSamples; ++part) {
+      const float distance =
+          std::abs(line + (part + 0.5f) / kRingSamples - cy);
+      if (distance >= outer)
+        continue;
+      ++covered;
+      widest = std::max(widest, std::sqrt(outer * outer - distance * distance));
+      if (distance < inner)
+        hole = std::max(hole, std::sqrt(inner * inner - distance * distance));
+    }
+    if (covered == 0)
+      continue;
+    SDL_Color shade = color;
+    shade.a = static_cast<Uint8>(std::lround(
+        static_cast<float>(color.a) * covered / kRingSamples));
+    if (shade.a == 0)
+      continue;
+    // Inside the hole the band wraps around the top or the bottom of the
+    // circle, and the two spans meet in the middle.
+    span(renderer, cx - widest, cx - hole, line, shade);
+    span(renderer, cx + hole, cx + widest, line, shade);
   }
 }
 

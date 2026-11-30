@@ -44,6 +44,13 @@ void fill(SDL_Renderer *renderer, float x, float y, float width, float height,
           SDL_Color color);
 void circle(SDL_Renderer *renderer, int centerX, int centerY, int radius,
             SDL_Color color);
+// A stroked circle: the band between two concentric radii. SDL has no outline
+// primitive, and stroking the circle in short radial segments left gaps
+// wherever the rounding put a segment end on a new pixel, so the band is
+// filled row by row like a disc instead, and each row is softened the way
+// circle() softens its own.
+void ring(SDL_Renderer *renderer, float centerX, float centerY, float radius,
+          float thickness, SDL_Color color);
 void rounded(SDL_Renderer *renderer, float x, float y, float width,
              float height, float radius, SDL_Color color);
 // Vertical gradient clipped to a rounded rectangle. The rows are walked in
