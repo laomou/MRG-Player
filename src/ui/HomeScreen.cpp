@@ -319,8 +319,12 @@ void drawMoreTile(SDL_Renderer *renderer, const CardBox &box, bool selected,
   // cell instead of the disc alone: a disc centred on its own left the label
   // pinned to the cell's top edge with barely a hair of air under it.
   const float radius = box.width * 0.35f;
+  const float focusRadius = radius + radius * 0.18f;
   const float labelHeight = 20.0f;
-  const float labelGap = box.width * 0.10f;
+  // The label keeps its distance to the focus ring, not to the disc: most of a
+  // gap measured from the disc went on the ring itself, so the text ended up
+  // resting on the tile whenever the shelf had it selected.
+  const float labelGap = box.width * 0.10f + (focusRadius - radius) + 1.0f;
   const float group = labelHeight + labelGap + radius * 2.0f;
   const float groupTop = box.y + (box.height - group) * 0.5f;
   const float centreY = groupTop + labelHeight + labelGap + radius;
@@ -350,7 +354,7 @@ void drawMoreTile(SDL_Renderer *renderer, const CardBox &box, bool selected,
     // A second, whiter ring outside the accent one, so the tile reads as chosen
     // even when the accent is close to the background. It keeps a real gap:
     // hugging the accent stroke made the two rings read as one thick outline.
-    drawRing(renderer, centreX, centreY, radius + radius * 0.18f, 2.0f,
+    drawRing(renderer, centreX, centreY, focusRadius, 2.0f,
              {255, 255, 255, static_cast<Uint8>(235.0f * focusOpacity)});
   }
 }
