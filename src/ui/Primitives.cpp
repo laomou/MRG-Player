@@ -89,8 +89,6 @@ struct Backdrop {
   SDL_Color bottom{};
   SDL_Color accent{};
   SDL_Texture *wallpaper = nullptr;
-  int sunX = 0;
-  bool scene = true;
   // Set when the backend refuses to render into a texture: paint directly
   // instead of paying for a failed attempt every frame.
   bool unwritable = false;
@@ -1228,10 +1226,10 @@ bool sameColor(SDL_Color a, SDL_Color b) {
   return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
 }
 
-// Paints the whole backdrop into whatever target the renderer holds, sun
-// included.
-void paintBackdrop(SDL_Renderer *renderer, const Game &game, int sunX,
-                   SDL_Texture *wallpaper, bool scene) {
+// Paints the whole backdrop into whatever target the renderer holds: the two
+// theme colours, a dimming ramp toward the footer, nothing else.
+void paintBackdrop(SDL_Renderer *renderer, const Game &game,
+                   SDL_Texture *wallpaper) {
   // Every band here is walked in device rows, so the gradient is smooth at any
   // window size instead of being stretched by the renderer.
   const float left = gOffsetX;
@@ -1267,77 +1265,29 @@ void paintBackdrop(SDL_Renderer *renderer, const Game &game, int sunX,
     SDL_RenderDrawLineF(renderer, left, top + row + 0.5f, left + width,
                         top + row + 0.5f);
   }
-  if (scene) {
-  circle(renderer, sunX, 138, 72,
-         {game.accent.r, game.accent.g, game.accent.b, 150});
-  setColor(renderer, {15, 27, 57, 175});
-  std::array<SDL_FPoint, 13> far{{{deviceX(0.0f), deviceY(416.0f)},
-                                 {deviceX(120.0f), deviceY(280.0f)},
-                                 {deviceX(216.0f), deviceY(364.0f)},
-                                 {deviceX(336.0f), deviceY(220.0f)},
-                                 {deviceX(452.0f), deviceY(380.0f)},
-                                 {deviceX(580.0f), deviceY(260.0f)},
-                                 {deviceX(720.0f), deviceY(388.0f)},
-                                 {deviceX(848.0f), deviceY(240.0f)},
-                                 {deviceX(976.0f), deviceY(372.0f)},
-                                 {deviceX(1124.0f), deviceY(268.0f)},
-                                 {deviceX(1280.0f), deviceY(380.0f)},
-                                 {deviceX(1280.0f), deviceY(720.0f)},
-                                 {deviceX(0.0f), deviceY(720.0f)}}};
-  SDL_RenderDrawLinesF(renderer, far.data(), 11);
-  const float waveTop = deviceY(416.0f);
-  for (int row = 0; row < rows; ++row) {
-    const float y = top + row;
-    if (y < waveTop)
-      continue;
-    const float logical = (y - top) / gScale;
-    const float wave = 56.0f * std::sin((logical - 400.0f) * 0.01625f);
-    const int shade =
-        std::clamp(135 + (static_cast<int>(logical) - 416) / 2, 135, 180);
-    fillDevice(renderer, left, y, width, 1.0f,
-               {12, 22, 48, static_cast<Uint8>(shade)});
-    if ((static_cast<int>(logical) % 27) == 0) {
-      fillDevice(renderer, left, y, deviceLength(616.0f + wave), 1.0f,
-                 {game.accent.r, game.accent.g, game.accent.b, 22});
-    }
-  }
-  fill(renderer, 66, 438, 252, 32, {150, 67, 61, 120});
-  fill(renderer, 66, 470, 252, 14, {85, 47, 54, 150});
-  for (int i = 0; i < 3; ++i)
-    fill(renderer, 158.0f + i * 42.0f, 363, 38, 38,
-         {game.accent.r, game.accent.g, game.accent.b, 135});
-  }
   for (int row = 0; row < rows; ++row) {
     const float t = static_cast<float>(row) / rows;
     const Uint8 alpha = static_cast<Uint8>(18 + 185 * t * t);
     fillDevice(renderer, left, top + row, width, 1.0f, {4, 8, 20, alpha});
   }
-  const float scanStep = deviceLength(4.0f);
-  const float scanHeight = std::max(1.0f, deviceLength(2.0f));
-  for (float y = top; y < top + height; y += scanStep)
-    fillDevice(renderer, left, y, width, scanHeight,
-         {255, 255, 255, 4});
   }
 }
 
 bool backdropHolds(SDL_Renderer *renderer, int width, int height,
-                   const Game &game, SDL_Texture *wallpaper, int sunX,
-                   bool scene) {
+                   const Game &game, SDL_Texture *wallpaper) {
   return gBackdrop.texture != nullptr && gBackdrop.renderer == renderer &&
          gBackdrop.width == width && gBackdrop.height == height &&
          sameColor(gBackdrop.top, game.top) &&
          sameColor(gBackdrop.bottom, game.bottom) &&
          sameColor(gBackdrop.accent, game.accent) &&
-         gBackdrop.wallpaper == wallpaper && gBackdrop.sunX == sunX &&
-         gBackdrop.scene == scene;
+         gBackdrop.wallpaper == wallpaper;
 }
 
 // Bakes the backdrop once so a frame only has to blit it. Returns false when
 // the backend cannot render into a texture, which leaves the caller painting
 // the rows directly.
 bool bakeBackdrop(SDL_Renderer *renderer, int width, int height,
-                  const Game &game, int sunX, SDL_Texture *wallpaper,
-                  bool scene) {
+                  const Game &game, SDL_Texture *wallpaper) {
   if (gBackdrop.renderer != renderer)
     releaseBackdrop();
   gBackdrop.renderer = renderer;
@@ -1347,8 +1297,6 @@ bool bakeBackdrop(SDL_Renderer *renderer, int width, int height,
   gBackdrop.bottom = game.bottom;
   gBackdrop.accent = game.accent;
   gBackdrop.wallpaper = wallpaper;
-  gBackdrop.sunX = sunX;
-  gBackdrop.scene = scene;
   SDL_Texture *texture =
       SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888,
                         SDL_TEXTUREACCESS_TARGET, width, height);
@@ -1371,7 +1319,7 @@ bool bakeBackdrop(SDL_Renderer *renderer, int width, int height,
   SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
   SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
   SDL_RenderClear(renderer);
-  paintBackdrop(renderer, game, sunX, wallpaper, scene);
+  paintBackdrop(renderer, game, wallpaper);
   SDL_SetRenderTarget(renderer, nullptr);
   SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
   if (clipped)
@@ -1387,10 +1335,9 @@ bool bakeBackdrop(SDL_Renderer *renderer, int width, int height,
 // follows the clock: a still picture costs nothing to hold on screen and lets
 // the loop stop drawing entirely while the shelf sits untouched.
 void drawBackground(SDL_Renderer *renderer, const Game &game,
-                    SDL_Texture *wallpaper, bool scene) {
+                    SDL_Texture *wallpaper) {
   if (renderer == nullptr)
     return;
-  const int sunX = 1008;
   const int width = gOutputWidth;
   const int height = gOutputHeight;
   if (gBackdrop.renderer != renderer) {
@@ -1398,15 +1345,14 @@ void drawBackground(SDL_Renderer *renderer, const Game &game,
     gBackdrop.renderer = renderer;
   }
   if (width > 0 && height > 0 && !gBackdrop.unwritable) {
-    const int focus = wallpaper != nullptr || !scene ? 0 : sunX;
-    if (!backdropHolds(renderer, width, height, game, wallpaper, focus, scene))
-      bakeBackdrop(renderer, width, height, game, focus, wallpaper, scene);
+    if (!backdropHolds(renderer, width, height, game, wallpaper))
+      bakeBackdrop(renderer, width, height, game, wallpaper);
     if (gBackdrop.texture != nullptr) {
       SDL_RenderCopy(renderer, gBackdrop.texture, nullptr, nullptr);
       return;
     }
   }
-  paintBackdrop(renderer, game, sunX, wallpaper, scene);
+  paintBackdrop(renderer, game, wallpaper);
 }
 
 namespace {
