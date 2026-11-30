@@ -154,7 +154,7 @@ every machine. Only the top of the tree is tidied: a folder you made yourself (`
 a game already inside a system folder, documentation such as `Roms/README.md`, and a name that
 already exists in the target folder are all left exactly where they are.
 
-Select a populated card and press **M** or keyboard **X**, controller **X**, or right-click to open management. The menu can start the game, toggle its favorite status, display metadata, remove the game from the library, or delete its battery save. Removing a game only forgets the library entry: the ROM stays on the card and the save, favorite, title, and play time are kept, so adding the same file again picks up where it left off. Deleting save data retains the game. Destructive confirmations default to **Cancel**. Favorite games sort before regular games, and play time excludes time spent in the pause menu.
+Select a populated card and press **M** or keyboard **X**, controller **X**, or right-click to open management. The menu can start the game, toggle its favorite status, display metadata, remove the game from the library, or delete its battery save. The row that toggles the favorite is only offered from the game library wall: the home shelf's drawer drops it, since favorites only order the library. Removing a game only forgets the library entry: the ROM stays on the card and the save, favorite, title, and play time are kept, so adding the same file again picks up where it left off. Deleting save data retains the game. Destructive confirmations default to **Cancel**. Favorite games sort before regular games, and play time excludes time spent in the pause menu.
 
 ### Box art
 

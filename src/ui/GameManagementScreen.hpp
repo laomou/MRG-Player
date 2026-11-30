@@ -10,13 +10,16 @@ namespace launcher::ui {
 enum class ManagementDialog { Menu, ConfirmRemoveRom, ConfirmDeleteSave, Info };
 
 inline constexpr int kManagementActionCount = 4;
+// The shelf's drawer drops the favourite row, so it offers one action less.
+inline constexpr int kManagementShelfActionCount = kManagementActionCount - 1;
 
 void drawGameManagementOverlay(SDL_Renderer *renderer,
                                const library::GameEntry &entry,
                                int selectedAction, ManagementDialog dialog,
                                int confirmationChoice, bool saveDataPresent,
-                               i18n::Language language, SDL_Color accent);
-int managementActionAt(float x, float y);
+                               i18n::Language language, SDL_Color accent,
+                               bool showFavorite = true);
+int managementActionAt(float x, float y, bool showFavorite = true);
 int confirmationChoiceAt(float x, float y);
 bool managementInfoBackAt(float x, float y);
 

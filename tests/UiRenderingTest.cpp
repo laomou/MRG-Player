@@ -116,7 +116,9 @@ int main(int argc, char **argv) {
             [](float x, float y) { return pauseCoreOptionAt(x, y, 0); },
             kPauseCoreOptionRows) == 0,
         "Every core option row answers a click on any canvas");
-  check(unreachable(managementActionAt, kManagementActionCount) == 0,
+  check(unreachable(
+            [](float x, float y) { return managementActionAt(x, y); },
+            kManagementActionCount) == 0,
         "Every management action answers a click on any canvas");
   check(unreachable(settingsCategoryAt, settingCategoryCount()) == 0,
         "Every settings category answers a click on any canvas");
@@ -325,6 +327,16 @@ int main(int argc, char **argv) {
         "The gap between two actions must not activate anything");
   check(managementActionAt(1000, 690) == -1 && pauseActionAt(1000, 690) == -1,
         "Neither drawer keeps a strip of controls under its last row");
+  // The shelf's drawer drops the favourite row, so the panel loses one row of
+  // height and rides half of it lower: its rows start at 344.5 instead of 315.5.
+  for (int action = 0; action < kManagementShelfActionCount; ++action)
+    check(managementActionAt(1000, 369 + action * 58, false) == action,
+          "The shelf drawer lists the three actions it can honour");
+  check(managementActionAt(1000, 520, false) == -1 &&
+            managementActionAt(1000, 520, true) == 3,
+        "The shelf drawer ends one row higher than the library's");
+  check(managementActionAt(1000, 340, false) == -1,
+        "The shelf drawer does not keep a favourite row above its first action");
   check(confirmationChoiceAt(500, 426) == 0, "Cancel target preserved");
   check(confirmationChoiceAt(780, 426) == 1, "Confirmation target preserved");
 
