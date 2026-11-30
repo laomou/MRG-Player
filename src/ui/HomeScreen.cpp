@@ -260,57 +260,9 @@ void drawCard(SDL_Renderer *renderer, const CardBox &box, bool selected,
 }
 
 // The tile at the end of the shelf is not a card: a ring and four squares say
-// "there is more" without pretending to be a game. There is no outline
-// primitive, so the band is filled row by row the way circle() is: stroking it
-// in short radial segments left gaps wherever the rounding landed the segment
-// ends on a new pixel, and the ring read as a dotted outline.
-void drawRing(SDL_Renderer *renderer, float centreX, float centreY, float radius,
-              float thickness, SDL_Color color) {
-  if (renderer == nullptr || radius <= 0.0f || thickness <= 0.0f)
-    return;
-  SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-  const float inner = std::max(0.0f, radius - thickness * 0.5f);
-  const float outer = radius + thickness * 0.5f;
-  const int firstRow = static_cast<int>(std::lround(centreY - outer));
-  const int rows = std::max(1, static_cast<int>(std::lround(outer * 2.0f)));
-  // Four samples per row, blended once through the row's alpha, so the edge is
-  // soft without the band being painted over itself four times.
-  constexpr int kRowSamples = 4;
-  for (int row = 0; row < rows; ++row) {
-    const float rowTop = static_cast<float>(firstRow + row);
-    int covered = 0;
-    float widest = 0.0f;
-    float hole = 0.0f;
-    for (int part = 0; part < kRowSamples; ++part) {
-      const float offset =
-          rowTop + (static_cast<float>(part) + 0.5f) / kRowSamples - centreY;
-      const float distance = std::abs(offset);
-      if (distance >= outer)
-        continue;
-      ++covered;
-      widest = std::max(widest, std::sqrt(outer * outer - distance * distance));
-      if (distance < inner)
-        hole = std::max(hole, std::sqrt(inner * inner - distance * distance));
-    }
-    if (covered == 0)
-      continue;
-    SDL_Color shade = color;
-    shade.a = static_cast<Uint8>(std::lround(static_cast<float>(color.a) *
-                                            covered / kRowSamples));
-    SDL_SetRenderDrawColor(renderer, shade.r, shade.g, shade.b, shade.a);
-    const int leftOuter = static_cast<int>(std::lround(centreX - widest));
-    const int leftInner = static_cast<int>(std::lround(centreX - hole));
-    const int rightInner = static_cast<int>(std::lround(centreX + hole));
-    const int rightOuter = static_cast<int>(std::lround(centreX + widest));
-    if (leftInner > leftOuter)
-      SDL_RenderDrawLine(renderer, leftOuter, firstRow + row, leftInner - 1,
-                         firstRow + row);
-    if (rightOuter > rightInner)
-      SDL_RenderDrawLine(renderer, rightInner, firstRow + row, rightOuter - 1,
-                         firstRow + row);
-  }
-}
-
+// "there is more" without pretending to be a game. Both rings come from ring(),
+// which softens the curve in both directions, so the circle reads as an outline
+// instead of a dotted one.
 void drawMoreTile(SDL_Renderer *renderer, const CardBox &box, bool selected,
                   bool focused, float focusOpacity, SDL_Color accent,
                   i18n::Language language) {
@@ -340,7 +292,7 @@ void drawMoreTile(SDL_Renderer *renderer, const CardBox &box, bool selected,
   // the full accent when it holds the selection.
   const SDL_Color ringColor{accent.r, accent.g, accent.b,
                             static_cast<Uint8>(selected ? 255 : 200)};
-  drawRing(renderer, centreX, centreY, radius, 4.0f, ringColor);
+  ring(renderer, centreX, centreY, radius, 4.0f, ringColor);
   const float square = radius * 0.42f;
   const float gap = radius * 0.14f;
   const float offset = (square + gap) * 0.5f;
@@ -354,8 +306,8 @@ void drawMoreTile(SDL_Renderer *renderer, const CardBox &box, bool selected,
     // A second, whiter ring outside the accent one, so the tile reads as chosen
     // even when the accent is close to the background. It keeps a real gap:
     // hugging the accent stroke made the two rings read as one thick outline.
-    drawRing(renderer, centreX, centreY, focusRadius, 2.0f,
-             {255, 255, 255, static_cast<Uint8>(235.0f * focusOpacity)});
+    ring(renderer, centreX, centreY, focusRadius, 2.0f,
+         {255, 255, 255, static_cast<Uint8>(235.0f * focusOpacity)});
   }
 }
 
@@ -500,13 +452,17 @@ void drawHome(SDL_Renderer *renderer, int selectedGame, Uint64 toastUntil, std::
   const int pageCount = std::max(1, (cellCount + kHomePageSize - 1) / kHomePageSize);
   const int page = std::clamp(selectedGame / kHomePageSize, 0, pageCount - 1);
   // The clip runs to the screen edge, not to the right margin, because the
-  // fifth card is meant to be cut in half by the panel edge.
+  // fifth card is meant to be cut in half by the panel edge. The selected card
+  // grows four percent around its centre and its focus ring sits three pixels
+  // outside that, so the clip keeps a margin wider than the grid gap: cutting
+  // at half the gap trimmed the ring's left edge down to nothing.
+  constexpr float kShelfClipInset = 12.0f;
   const SDL_Rect gridClip{
-      static_cast<int>(layout.gridX - layout.gridGap * 0.5f),
-      static_cast<int>(layout.gridTop - layout.gridGap),
+      static_cast<int>(layout.gridX - kShelfClipInset),
+      static_cast<int>(layout.gridTop - kShelfClipInset),
       kCanvasWidth - static_cast<int>(layout.gridX) +
-          static_cast<int>(layout.gridGap),
-      static_cast<int>(layout.cardHeight + layout.gridGap * 2.0f)};
+          static_cast<int>(kShelfClipInset),
+      static_cast<int>(layout.cardHeight + kShelfClipInset * 2.0f)};
   SDL_RenderSetClipRect(renderer, &gridClip);
   for (int slot = 0; slot < kHomePageSize; ++slot) {
     const int index = page * kHomePageSize + slot;
