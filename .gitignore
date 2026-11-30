@@ -5,6 +5,12 @@ build*/
 *-screenshot.bmp
 *-screenshot.png
 
+# A capture run reads a private library (ROMs, saves, settings) that lives
+# beside the checkout; it is not part of the source tree.
+data-test/
+import.log
+shots-*/
+
 # Design sources are kept outside the repository.
 design/
 
