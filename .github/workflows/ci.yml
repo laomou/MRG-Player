@@ -127,3 +127,25 @@ jobs:
   brick:
     name: TrimUI Brick (cross)
     uses: ./.github/workflows/_brick.yml
+
+  # A capture run reads a private library of ROMs, saves and settings that lives
+  # beside the checkout. It stays there: this guard fails the build if a ROM, a
+  # save state or a capture fixture ever reaches the tree again.
+  tree:
+    name: Tree hygiene
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Refuse ROMs, saves and capture fixtures
+        run: |
+          set -eu
+          offenders=$(git ls-files | grep -E '(^|/)(data-test|shots-[^/]*)/|\.(nes|sfc|smc|gba|gb|gbc|srm|mrgstate)$|^import\.log$' || true)
+          if [ -n "$offenders" ]; then
+            echo "These files belong to a local capture run and must not be committed:"
+            echo "$offenders"
+            echo "Add them to .gitignore instead; see the note there."
+            exit 1
+          fi
+          echo "No ROMs, saves or capture fixtures in the tree."
