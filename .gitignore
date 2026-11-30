@@ -5,6 +5,13 @@ build*/
 *-screenshot.bmp
 *-screenshot.png
 
+# A capture run reads a private library of ROMs, saves and settings that lives
+# beside the checkout. It stays there: no ROM, save state or screenshot belongs
+# in the tree, and .github/workflows/ci.yml fails the build if one gets in.
+data-test/
+import.log
+shots-*/
+
 # Design sources are kept outside the repository.
 design/
 
