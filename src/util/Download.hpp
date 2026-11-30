@@ -28,7 +28,8 @@ struct DownloadOptions {
 
 // Downloads a URL into a file, replacing whatever was there. On Windows this
 // goes through WinHTTP so a stock install does not need curl.exe; elsewhere it
-// shells out to curl and falls back to wget. Bytes beyond maximumBytes abort
+// shells out to curl and falls back to wget-ssl, then to wget, because the
+// firmware's plain wget has no TLS. Bytes beyond maximumBytes abort
 // the download, and written reports what actually landed on disk. The fetcher
 // never writes to the launcher's terminal: its errors come back as a status
 // and a message.
