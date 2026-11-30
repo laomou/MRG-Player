@@ -247,6 +247,7 @@ add_library(runtime-libretro STATIC
   src/runtime/libretro/LibretroCore.cpp
   src/runtime/libretro/LibretroRuntime.cpp
   src/util/Download.cpp
+  src/util/Http.cpp
   src/util/Sha256.cpp
   src/util/Version.cpp
   src/util/Updater.cpp
@@ -258,6 +259,14 @@ target_link_libraries(runtime-libretro PUBLIC mrg-platform ${CMAKE_DL_LIBS})
 if(ZLIB_FOUND)
   target_compile_definitions(runtime-libretro PRIVATE MRG_HAVE_ZLIB=1)
   target_link_libraries(runtime-libretro PRIVATE ZLIB::ZLIB)
+endif()
+# The firmware has no curl, no wget and no CA store, so the device build
+# downloads with its own TLS client against the bundle the pak ships. Every
+# other platform has a fetcher on it and keeps shelling out to one.
+if(MRG_PLATFORM STREQUAL "trimui")
+  find_package(OpenSSL REQUIRED)
+  target_compile_definitions(runtime-libretro PRIVATE MRG_HAVE_OPENSSL=1)
+  target_link_libraries(runtime-libretro PRIVATE OpenSSL::SSL OpenSSL::Crypto)
 endif()
 
 add_executable(mrg-player

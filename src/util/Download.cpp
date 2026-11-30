@@ -26,6 +26,7 @@ extern char **environ;
 #include <winhttp.h>
 #endif
 
+#include "util/Http.hpp"
 #include "util/Utf8Path.hpp"
 
 namespace launcher::io {
@@ -221,6 +222,12 @@ DownloadStatus classifyWget(int code) {
 DownloadStatus downloadFile(const std::string &url, const std::string &target, std::uint64_t maximumBytes,
                             std::uint64_t &written, std::string &error,
                             const DownloadOptions &options) {
+#if defined(MRG_HAVE_OPENSSL)
+  // The device has nothing to shell out to: no curl, no wget, no CA store of
+  // its own. This build carries the client instead, so there is no fallback to
+  // seek and no chance of a silent downgrade to an unverified fetch.
+  return httpsGetFile(url, target, maximumBytes, written, error, options);
+#else
   written = 0;
   // The cap is applied twice: curl refuses a body larger than the limit before
   // it writes anything, and the result is checked afterwards because wget has
@@ -276,6 +283,7 @@ DownloadStatus downloadFile(const std::string &url, const std::string &target, s
     return DownloadStatus::Failed;
   }
   return DownloadStatus::Ok;
+#endif // MRG_HAVE_OPENSSL
 }
 #endif
 
