@@ -1,12 +1,13 @@
 cmake_minimum_required(VERSION 3.20)
-project(mrg_player VERSION 1.0 LANGUAGES CXX)
+project(mrg_player VERSION 0.0.0 LANGUAGES CXX)
 
 # The About page shows this string. A release build passes the tag it was cut
 # from, so a packaged binary reports the version it actually is, while a plain
-# checkout keeps reporting the project version.
+# checkout reports a dev version: it sorts below every release, so the update
+# check offers the newest one instead of deciding the checkout is newer.
 set(MRG_VERSION_STRING "" CACHE STRING "Version reported by the launcher")
 if(MRG_VERSION_STRING STREQUAL "")
-  set(MRG_VERSION_STRING "${PROJECT_VERSION}")
+  set(MRG_VERSION_STRING "${PROJECT_VERSION}-dev")
 endif()
 
 # The device build is the same program with a different display/input profile:
