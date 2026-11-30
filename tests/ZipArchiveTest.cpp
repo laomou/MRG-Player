@@ -72,6 +72,7 @@ struct Entry {
   std::vector<std::uint8_t> contents;
   bool deflated = false;
   bool corruptChecksum = false;
+  std::uint32_t externalAttributes = 0;
 };
 
 bool writeZip(const fs::path &path, const std::vector<Entry> &entries) {
@@ -129,7 +130,7 @@ bool writeZip(const fs::path &path, const std::vector<Entry> &entries) {
     append16(archive, 0);
     append16(archive, 0);
     append16(archive, 0);
-    append32(archive, 0);
+    append32(archive, entry.externalAttributes);
     append32(archive, offsets[index]);
     archive.insert(archive.end(), entry.name.begin(), entry.name.end());
   }
@@ -184,6 +185,28 @@ int main() {
                                error),
                 "extract a stored entry: " + error);
     ok &= check(extracted == payload, "a stored entry keeps its bytes");
+  }
+
+  // A release packs the launcher with its mode bits, which is how the updater
+  // knows to put its +x back; an archive written on a system that records no
+  // mode must report none rather than a guessed one.
+  const fs::path modesPath = directory / "modes.zip";
+  ok &= check(writeZip(modesPath,
+                       {{"pak/mrg-player", payload, false, false, 0100755U << 16},
+                        {"pak/readme.txt", payload, false, false, 0100644U << 16},
+                        {"pak/plain.txt", payload, false, false, 0}}),
+              "write a zip with Unix modes");
+  ZipArchive modes;
+  error.clear();
+  ok &= check(modes.open(modesPath.string(), error),
+              "open a zip with Unix modes: " + error);
+  if (modes.entries().size() == 3) {
+    ok &= check(modes.entries()[0].unixPermissions() == 0755,
+                "an executable mode comes back from the central directory");
+    ok &= check(modes.entries()[1].unixPermissions() == 0644,
+                "a plain mode comes back from the central directory");
+    ok &= check(modes.entries()[2].unixPermissions() == 0,
+                "an archive without modes reports none");
   }
 
 #if defined(MRG_HAVE_ZLIB)

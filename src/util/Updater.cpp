@@ -11,6 +11,10 @@
 #include <thread>
 #include <vector>
 
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
+
 #include "util/Download.hpp"
 #include "util/Sha256.hpp"
 #include "util/Utf8Path.hpp"
@@ -34,7 +38,7 @@ constexpr std::uint64_t kMaximumArchiveBytes = 64U * 1024U * 1024U;
 // The pak unpacks to about 29 MiB; the cap keeps a hostile archive from filling
 // the card before it is rejected.
 constexpr std::uint64_t kMaximumUnpackedBytes = 96U * 1024U * 1024U;
-constexpr const char *kArchiveRoot = "MRG.pak/";
+constexpr const char *kLauncherName = "mrg-player";
 constexpr const char *kStagedName = "MRGPlayer.new";
 
 std::string readText(const fs::path &path) {
@@ -94,6 +98,27 @@ std::string assetName(const std::string &version) {
   return "mrg-player-" + version + "-trimui-brick.zip";
 }
 
+// The release packs the pak under one top-level folder, and that folder is not
+// part of the pak: dropping it is what makes the staged tree ready to be
+// renamed over the running one. Take whatever prefix every file shares instead
+// of naming the folder here, which is how the updater once staged nothing.
+std::string archiveRoot(const std::vector<ZipEntry> &entries) {
+  std::string root;
+  for (const ZipEntry &entry : entries) {
+    if (entry.isDirectory())
+      continue;
+    const std::size_t slash = entry.name.find('/');
+    if (slash == std::string::npos)
+      return {};
+    const std::string prefix = entry.name.substr(0, slash + 1);
+    if (root.empty())
+      root = prefix;
+    else if (root != prefix)
+      return {};
+  }
+  return root;
+}
+
 bool unpackArchive(const std::string &archivePath, const fs::path &staging,
                    std::string &error) {
   ZipArchive archive;
@@ -108,14 +133,16 @@ bool unpackArchive(const std::string &archivePath, const fs::path &staging,
     return false;
   }
   std::uint64_t unpacked = 0;
+  std::size_t files = 0;
   std::vector<std::uint8_t> content;
-  const std::string root(kArchiveRoot);
+  const std::string root = archiveRoot(archive.entries());
   for (const ZipEntry &entry : archive.entries()) {
     if (entry.isDirectory() || entry.name.rfind(root, 0) != 0)
       continue;
     const std::string relative = entry.name.substr(root.size());
     if (relative.empty())
       continue;
+    ++files;
     if (!archive.extract(entry, content, kMaximumUnpackedBytes, error))
       return false;
     unpacked += content.size();
@@ -137,6 +164,25 @@ bool unpackArchive(const std::string &archivePath, const fs::path &staging,
       error = "Cannot finish writing " + paths::toUtf8(target);
       return false;
     }
+#ifndef _WIN32
+    // A launcher that lands without its execute bit cannot be started, and the
+    // apply script that swaps it in has nothing to fall back on, so the mode
+    // the release was packed with is restored here.
+    const int permissions = entry.unixPermissions();
+    if (permissions != 0)
+      ::chmod(paths::toUtf8(target).c_str(), static_cast<mode_t>(permissions));
+#endif
+  }
+  // An archive with nothing in it (or with a different top-level folder than
+  // the last one) would otherwise stage fine and then be moved over the pak.
+  if (files == 0) {
+    error = "The update does not contain the pak";
+    return false;
+  }
+  std::error_code missing;
+  if (!fs::is_regular_file(staging / paths::fromUtf8(kLauncherName), missing)) {
+    error = "The update does not contain the launcher";
+    return false;
   }
   return true;
 }
