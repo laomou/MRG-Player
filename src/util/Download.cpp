@@ -244,16 +244,29 @@ DownloadStatus downloadFile(const std::string &url, const std::string &target, s
   // Only reach for wget when curl is not installed. Once curl ran, a retry
   // through another client would repeat the same timeout for no new answer.
   if (!curlResult.started) {
-    std::vector<std::string> wget{"wget", "-q", "-T", "60"};
-    if (options.allowInsecure && options.caBundle.empty())
-      wget.push_back("--no-check-certificate");
-    wget.insert(wget.end(), {"-O", target, url});
-    const ProgramResult wgetResult = runProgram(wget);
-    if (!wgetResult.started) {
+    // A Brick calls uclient-fetch "wget", and its firmware ships no
+    // libustream-ssl, so that name cannot speak https at all. The TLS-capable
+    // build is installed beside it as wget-ssl (GNU Wget), which takes the
+    // same bundle the curl call uses.
+    std::vector<std::string> wgetSsl{"wget-ssl", "-q", "-T", "60"};
+    if (!options.caBundle.empty())
+      wgetSsl.insert(wgetSsl.end(), {"--ca-certificate", options.caBundle});
+    else if (options.allowInsecure)
+      wgetSsl.push_back("--no-check-certificate");
+    wgetSsl.insert(wgetSsl.end(), {"-O", target, url});
+    ProgramResult fetcher = runProgram(wgetSsl);
+    if (!fetcher.started) {
+      // The plain name stays as the last resort for hosts whose wget is the
+      // full build. It gets no certificate options: uclient-fetch has none of
+      // these, and a busybox applet refuses an argument it does not know.
+      const std::vector<std::string> wget{"wget", "-q", "-T", "60", "-O", target, url};
+      fetcher = runProgram(wget);
+    }
+    if (!fetcher.started) {
       error = "The download failed; install curl or wget, or fetch the file by hand";
       return DownloadStatus::Failed;
     }
-    status = wgetResult.code == 0 ? DownloadStatus::Ok : classifyWget(wgetResult.code);
+    status = fetcher.code == 0 ? DownloadStatus::Ok : classifyWget(fetcher.code);
   }
   if (status != DownloadStatus::Ok) {
     error = status == DownloadStatus::Network      ? "Cannot reach the download server"

@@ -19,9 +19,13 @@ exe="$pakdir/mrg-player"
 
 fail=0
 
-# libSDL2, libSDL2_ttf, zlib, and the C/C++ runtime pieces the firmware already
-# provides. Anything else would have to be shipped inside the pak.
+# libSDL2, libSDL2_ttf, zlib, OpenSSL 1.1, and the C/C++ runtime pieces the
+# firmware already provides. Anything else would have to be shipped inside the
+# pak. The stock Brick firmware v1.1.1 carries /usr/lib/libssl.so.1.1 and
+# libcrypto.so.1.1 (its curl and wget-ssl link against them), so a binary may
+# name those two instead of bundling a copy.
 allowed="libSDL2-2.0.so.0 libSDL2_ttf-2.0.so.0 libz.so.1 libdl.so.2 libpthread.so.0 libm.so.6 libc.so.6 libgcc_s.so.1"
+allowed="$allowed libssl.so.1.1 libcrypto.so.1.1"
 
 check_cap() {
   # $1 = observed version, $2 = ceiling, $3 = label, $4 = binary name
