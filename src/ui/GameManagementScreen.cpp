@@ -90,8 +90,7 @@ void drawMenu(SDL_Renderer *renderer, const library::GameEntry &entry,
   const PanelLayout &panel = layout.panel;
   const int titleX = static_cast<int>(panel.bounds.x + 25);
   const int headerY = static_cast<int>(panel.header.y);
-  drawPanel(renderer, panel.bounds, 28, {12, 21, 37, 232},
-            panel.bounds.expanded(8, 0).translated(0, 8), {0, 0, 0, 42});
+  drawPanel(renderer, panel.bounds, 28, {12, 21, 37, 232});
   text(renderer, titleX, headerY, tr(TextId::GameOptions, language), 3,
        {246, 248, 252, 255});
   text(renderer, titleX, headerY + 39,

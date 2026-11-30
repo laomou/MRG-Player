@@ -29,8 +29,7 @@ void drawDialog(SDL_Renderer *renderer, const DialogLayout &layout,
                 const std::array<std::string_view, 2> &actions, int choice,
                 SDL_Color accent, bool destructive) {
   fill(renderer, 0, 0, kCanvasWidth, kCanvasHeight, {2, 5, 12, 205});
-  drawPanel(renderer, layout.bounds, 28, {12, 21, 37, 245},
-            layout.bounds.translated(8, 10), {0, 0, 0, 70});
+  drawPanel(renderer, layout.bounds, 28, {12, 21, 37, 245});
 
   const int titleWidth = textWidth(std::string(title), 6);
   const int barX = static_cast<int>(layout.bounds.centerX()) - titleWidth / 2 - 16;
