@@ -1708,6 +1708,19 @@ int Application::run(int argc, char **argv) {
     selectedGame = static_cast<int>(moreOrder[static_cast<std::size_t>(moreCursor)]);
     (void)openManagement(ui::ManagementDialog::Menu, Screen::More);
   };
+  // The drawer speaks for the page it covers. The shelf drops the favourite
+  // row, because favourites only order the library, so its rows map to the
+  // last three actions.
+  auto managementShowsFavorite = [&] {
+    return managementOrigin != Screen::Home;
+  };
+  auto managementRowCount = [&] {
+    return managementShowsFavorite() ? ui::kManagementActionCount
+                                     : ui::kManagementShelfActionCount;
+  };
+  auto managementRowAction = [&](int row) {
+    return row + (ui::kManagementActionCount - managementRowCount());
+  };
   // The strip is a legend for the pointer too: 0 confirms whatever has focus,
   // 1 opens the game drawer, 2 requests exit. The keys never land on it, so a
   // click is the only way to press one.
@@ -1728,7 +1741,7 @@ int Application::run(int argc, char **argv) {
     }
   };
   auto executeManagementAction = [&] {
-    switch (managementAction) {
+    switch (managementRowAction(managementAction)) {
     case 2:
       confirmationChoice = 0;
       managementDialog = ui::ManagementDialog::ConfirmRemoveRom;
@@ -2644,11 +2657,11 @@ int Application::run(int argc, char **argv) {
             leaveManagement();
           else if (key == SDLK_UP)
             managementAction =
-                (managementAction - 1 + ui::kManagementActionCount) %
-                ui::kManagementActionCount;
+                (managementAction - 1 + managementRowCount()) %
+                managementRowCount();
           else if (key == SDLK_DOWN)
             managementAction =
-                (managementAction + 1) % ui::kManagementActionCount;
+                (managementAction + 1) % managementRowCount();
           else if (key == SDLK_RETURN || key == SDLK_SPACE)
             executeManagementAction();
           else if (key == SDLK_DELETE) {
@@ -2726,7 +2739,8 @@ int Application::run(int argc, char **argv) {
               managementDialog = ui::ManagementDialog::Menu;
           } else if (event.button.button == SDL_BUTTON_LEFT &&
                      managementDialog == ui::ManagementDialog::Menu) {
-            const int action = ui::managementActionAt(x, y);
+            const int action =
+                ui::managementActionAt(x, y, managementShowsFavorite());
             if (action >= 0) {
               managementAction = action;
               executeManagementAction();
@@ -2804,8 +2818,8 @@ int Application::run(int argc, char **argv) {
                    managementDialog == ui::ManagementDialog::Menu) {
           const int direction = event.wheel.y < 0 ? 1 : -1;
           managementAction =
-              (managementAction + direction + ui::kManagementActionCount) %
-              ui::kManagementActionCount;
+              (managementAction + direction + managementRowCount()) %
+              managementRowCount();
         }
         break;
       case SDL_CONTROLLERBUTTONDOWN:
@@ -2907,11 +2921,11 @@ int Application::run(int argc, char **argv) {
         } else if (managementDialog == ui::ManagementDialog::Menu) {
           if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_UP)
             managementAction =
-                (managementAction - 1 + ui::kManagementActionCount) %
-                ui::kManagementActionCount;
+                (managementAction - 1 + managementRowCount()) %
+                managementRowCount();
           else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_DOWN)
             managementAction =
-                (managementAction + 1) % ui::kManagementActionCount;
+                (managementAction + 1) % managementRowCount();
           else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_A)
             executeManagementAction();
           else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_B ||
@@ -2954,8 +2968,8 @@ int Application::run(int argc, char **argv) {
             } else if (screen == Screen::Management &&
                        managementDialog == ui::ManagementDialog::Menu) {
               managementAction =
-                  (managementAction + direction + ui::kManagementActionCount) %
-                  ui::kManagementActionCount;
+                  (managementAction + direction + managementRowCount()) %
+                  managementRowCount();
             }
             lastAxisMove = SDL_GetTicks64();
           }
@@ -3188,8 +3202,8 @@ int Application::run(int argc, char **argv) {
           renderer,
           gameLibrary.entries()[static_cast<std::size_t>(selectedGame)],
           managementAction, managementDialog, confirmationChoice,
-          saveDataPresent, currentLanguage(),
-          ui::accentColor(settings.accent));
+          saveDataPresent, currentLanguage(), ui::accentColor(settings.accent),
+          managementShowsFavorite());
     }
 
     if (quitConfirm) {

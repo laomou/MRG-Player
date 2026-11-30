@@ -7,6 +7,7 @@
 #include <iomanip>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "game/GamePlatform.hpp"
@@ -34,59 +35,65 @@ struct ManagementLayout {
   Rect infoBack;
 };
 
-const ManagementLayout &managementLayout() {
-  static const ManagementLayout layout = [] {
-    constexpr float kMargin = 57.0f;
-    constexpr float kPanelWidth = 442.0f;
-    const float width = static_cast<float>(kCanvasWidth);
-    const float height = static_cast<float>(kCanvasHeight);
-    // The drawer is exactly as tall as its four rows: it floats in the middle of
-    // the canvas instead of running the full height with a hole under the last
-    // action, where the footer legend used to live.
-    constexpr float kTopInset = 29.0f;
-    constexpr float kBottomInset = 24.0f;
-    constexpr float kHeaderHeight = 103.0f;
-    constexpr float kGap = 13.0f;
-    // The rows start just under the header rule. Anything larger reads as a hole
-    // between the game's name and its first action.
-    constexpr float kRowsTop = 14.0f;
-    constexpr float kRowHeight = 50.0f;
-    constexpr float kRowGap = 8.0f;
-    constexpr float kSectionGap = 8.0f;
-    // Top inset + header + the gap under it + rows + bottom inset, so the panel
-    // hugs its content instead of carrying empty space at either end.
-    constexpr float kPanelHeight =
-        kTopInset + kHeaderHeight + kGap + kRowsTop +
-        kManagementActionCount * kRowHeight +
-        (kManagementActionCount - 1) * kRowGap + kBottomInset;
-    const Rect bounds{width - kMargin - kPanelWidth, (height - kPanelHeight) / 2,
-                      kPanelWidth, kPanelHeight};
-    const PanelLayout panel = panelLayout(
-        bounds, bounds.inset(26, kTopInset, 26, kBottomInset), kHeaderHeight, 0,
-        kGap);
-    ManagementLayout out;
-    out.panel = panel;
-    out.actions = {{panel.content.x, panel.content.y + kRowsTop,
-                    panel.content.w, kRowHeight},
-                   kManagementActionCount, kRowGap, Axis::Vertical, 4,
-                   kSectionGap};
-    out.confirm = {(width - 792) / 2, (height - 480) / 2, 792, 480};
-    out.confirmButtons =
-        equalColumns({out.confirm.x + 51, out.confirm.y + 356,
-                      out.confirm.w - 102, 53}, 2, 30);
-    // The info sheet is a compact card: same width as the quit dialog, but tall
-    // enough for four label/value pairs and a full-width Back button.
-    out.info = {(width - 608) / 2, (height - 428) / 2, 608, 428};
-    out.infoBack = {out.info.x + 24, out.info.y + 351, out.info.w - 48, 47};
-    return out;
-  }();
-  return layout;
+ManagementLayout buildLayout(int actionCount) {
+  constexpr float kMargin = 57.0f;
+  constexpr float kPanelWidth = 442.0f;
+  const float width = static_cast<float>(kCanvasWidth);
+  const float height = static_cast<float>(kCanvasHeight);
+  // The drawer is exactly as tall as its rows: it floats in the middle of the
+  // canvas instead of running the full height with a hole under the last
+  // action, where the footer legend used to live. The shelf's drawer drops one
+  // row, so its height follows the count instead of a constant.
+  constexpr float kTopInset = 29.0f;
+  constexpr float kBottomInset = 24.0f;
+  constexpr float kHeaderHeight = 103.0f;
+  constexpr float kGap = 13.0f;
+  // The rows start just under the header rule. Anything larger reads as a hole
+  // between the game's name and its first action.
+  constexpr float kRowsTop = 14.0f;
+  constexpr float kRowHeight = 50.0f;
+  constexpr float kRowGap = 8.0f;
+  constexpr float kSectionGap = 8.0f;
+  // Top inset + header + the gap under it + rows + bottom inset, so the panel
+  // hugs its content instead of carrying empty space at either end.
+  const float panelHeight =
+      kTopInset + kHeaderHeight + kGap + kRowsTop +
+      static_cast<float>(actionCount) * kRowHeight +
+      static_cast<float>(actionCount - 1) * kRowGap + kBottomInset;
+  const Rect bounds{width - kMargin - kPanelWidth, (height - panelHeight) / 2,
+                    kPanelWidth, panelHeight};
+  const PanelLayout panel = panelLayout(
+      bounds, bounds.inset(26, kTopInset, 26, kBottomInset), kHeaderHeight, 0,
+      kGap);
+  ManagementLayout out;
+  out.panel = panel;
+  out.actions = {{panel.content.x, panel.content.y + kRowsTop,
+                  panel.content.w, kRowHeight},
+                 actionCount, kRowGap, Axis::Vertical, 4, kSectionGap};
+  out.confirm = {(width - 792) / 2, (height - 480) / 2, 792, 480};
+  out.confirmButtons =
+      equalColumns({out.confirm.x + 51, out.confirm.y + 356,
+                    out.confirm.w - 102, 53}, 2, 30);
+  // The info sheet is a compact card: same width as the quit dialog, but tall
+  // enough for four label/value pairs and a full-width Back button.
+  out.info = {(width - 608) / 2, (height - 428) / 2, 608, 428};
+  out.infoBack = {out.info.x + 24, out.info.y + 351, out.info.w - 48, 47};
+  return out;
+}
+
+const ManagementLayout &managementLayout(int actionCount) {
+  static const ManagementLayout full = buildLayout(kManagementActionCount);
+  static const ManagementLayout shelf =
+      buildLayout(kManagementShelfActionCount);
+  return actionCount == kManagementShelfActionCount ? shelf : full;
 }
 
 void drawMenu(SDL_Renderer *renderer, const library::GameEntry &entry,
               int selectedAction, bool saveDataPresent, i18n::Language language,
-              SDL_Color themeAccent) {
-  const ManagementLayout &layout = managementLayout();
+              SDL_Color themeAccent, bool showFavorite) {
+  const ManagementLayout &layout =
+      managementLayout(showFavorite ? kManagementActionCount
+                                    : kManagementShelfActionCount);
   const PanelLayout &panel = layout.panel;
   const int titleX = static_cast<int>(panel.bounds.x + 25);
   const int headerY = static_cast<int>(panel.header.y);
@@ -109,34 +116,38 @@ void drawMenu(SDL_Renderer *renderer, const library::GameEntry &entry,
        {255, 255, 255, 30});
 
   // Frequent actions first; destructive actions are separated at the bottom.
-  const std::array<TextId, kManagementActionCount> labels{
-      entry.favorite ? TextId::Unfavorite : TextId::Favorite,
-      TextId::GameInfo,
-      TextId::RemoveFromLibrary,
-      TextId::DeleteSaveData};
-  // Actions whose label already says everything carry no second line; the row
-  // then centres the label instead of leaving a hole underneath it.
-  const std::array<std::string, kManagementActionCount> descriptions{
-      tr(TextId::FavoriteDescription, language),
-      tr(TextId::GameInfoDescription, language),
-      tr(TextId::RemoveRomDescription, language),
-      tr(saveDataPresent ? TextId::DeleteSaveDescription : TextId::NoSaveData,
-         language)};
-  for (int index = 0; index < kManagementActionCount; ++index) {
+  // The shelf drops the favourite row: favourites only order the library, so
+  // the shelf would offer an action it cannot show the effect of.
+  std::vector<std::pair<TextId, std::string>> rows;
+  rows.reserve(static_cast<std::size_t>(kManagementActionCount));
+  if (showFavorite)
+    rows.push_back({entry.favorite ? TextId::Unfavorite : TextId::Favorite,
+                    tr(TextId::FavoriteDescription, language)});
+  rows.push_back({TextId::GameInfo, tr(TextId::GameInfoDescription, language)});
+  rows.push_back(
+      {TextId::RemoveFromLibrary, tr(TextId::RemoveRomDescription, language)});
+  rows.push_back(
+      {TextId::DeleteSaveData,
+       tr(saveDataPresent ? TextId::DeleteSaveDescription : TextId::NoSaveData,
+          language)});
+  const int firstDestructive = showFavorite ? 2 : 1;
+  for (int index = 0; index < static_cast<int>(rows.size()); ++index) {
     ActionRowStyle style;
     style.selected = index == selectedAction;
-    style.destructive = index >= 2;
+    style.destructive = index >= firstDestructive;
     style.radius = 12.0f;
     style.textInset = 18.0f;
     drawActionRow(renderer, layout.actions.item(index),
-                  tr(labels[index], language), descriptions[index], themeAccent,
+                  tr(rows[static_cast<std::size_t>(index)].first, language),
+                  rows[static_cast<std::size_t>(index)].second, themeAccent,
                   style);
   }
   // The destructive group opens with a hairline. The rows are packed, so the
   // rule has to sit in the gap above them: anchored 18 px up it painted across
   // the bottom of the previous plate and read as a stray line inside the row.
-  const float ruleY =
-      (layout.actions.item(1).bottom() + layout.actions.item(2).y) / 2.0f;
+  const float ruleY = (layout.actions.item(firstDestructive - 1).bottom() +
+                       layout.actions.item(firstDestructive).y) /
+                      2.0f;
   fill(renderer, panel.content.x, static_cast<int>(ruleY), panel.content.w, 1,
        {255, 157, 150, 36});
   // No key legend: the drawer has a CANCEL row of its own, so a strip under it
@@ -175,7 +186,8 @@ std::string lastPlayedText(std::int64_t timestamp, i18n::Language language) {
 
 void drawInfo(SDL_Renderer *renderer, const library::GameEntry &entry,
               bool saveDataPresent, i18n::Language language, SDL_Color accent) {
-  const ManagementLayout &layout = managementLayout();
+  // The info sheet is centred and independent of the drawer's row count.
+  const ManagementLayout &layout = managementLayout(kManagementActionCount);
   const Rect &info = layout.info;
   const int x = static_cast<int>(info.x);
   const int y = static_cast<int>(info.y);
@@ -230,9 +242,11 @@ void drawGameManagementOverlay(SDL_Renderer *renderer,
                                const library::GameEntry &entry,
                                int selectedAction, ManagementDialog dialog,
                                int confirmationChoice, bool saveDataPresent,
-                               i18n::Language language, SDL_Color accent) {
+                               i18n::Language language, SDL_Color accent,
+                               bool showFavorite) {
   fill(renderer, 0, 0, kCanvasWidth, kCanvasHeight, {3, 7, 16, 65});
-  drawMenu(renderer, entry, selectedAction, saveDataPresent, language, accent);
+  drawMenu(renderer, entry, selectedAction, saveDataPresent, language, accent,
+           showFavorite);
   if (dialog == ManagementDialog::ConfirmRemoveRom ||
       dialog == ManagementDialog::ConfirmDeleteSave) {
     drawConfirmation(renderer, entry, dialog, confirmationChoice, language,
@@ -242,8 +256,10 @@ void drawGameManagementOverlay(SDL_Renderer *renderer,
   }
 }
 
-int managementActionAt(float x, float y) {
-  return managementLayout().actions.hit(x, y);
+int managementActionAt(float x, float y, bool showFavorite) {
+  return managementLayout(showFavorite ? kManagementActionCount
+                                       : kManagementShelfActionCount)
+      .actions.hit(x, y);
 }
 
 int confirmationChoiceAt(float x, float y) {
@@ -251,7 +267,8 @@ int confirmationChoiceAt(float x, float y) {
 }
 
 bool managementInfoBackAt(float x, float y) {
-  return managementLayout().infoBack.contains(x, y);
+  // The info sheet is centred and independent of the drawer's row count.
+  return managementLayout(kManagementActionCount).infoBack.contains(x, y);
 }
 
 } // namespace launcher::ui
