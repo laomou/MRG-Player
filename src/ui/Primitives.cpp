@@ -808,44 +808,82 @@ void rounded(SDL_Renderer *renderer, float x, float y, float width,
 void gradientRounded(SDL_Renderer *renderer, float x, float y, float width,
                      float height, float radius, SDL_Color top,
                      SDL_Color bottom) {
+  if (renderer == nullptr || width <= 0.0f || height <= 0.0f)
+    return;
   const float left = deviceX(x);
   const float first = deviceY(y);
   const float w = deviceLength(width);
   const float h = deviceLength(height);
   const float r = deviceLength(radius);
+  const int firstRow = static_cast<int>(std::lround(first));
   const int rows = std::max(1, static_cast<int>(std::lround(h)));
+  // The corner curve is sampled vertically the way rounded() samples it, so a
+  // card's shoulder fades instead of stepping; the row still blends once.
   for (int row = 0; row < rows; ++row) {
+    int inside = 0;
+    float insetSum = 0.0f;
+    for (int part = 0; part < kSubRows; ++part) {
+      const float yy = static_cast<float>(row) + (part + 0.5f) / kSubRows;
+      if (yy <= 0.0f || yy >= h)
+        continue;
+      const float distance = std::min(yy, h - yy);
+      const float curve = std::max(0.0f, r - distance);
+      insetSum += r - std::sqrt(std::max(0.0f, r * r - curve * curve));
+      ++inside;
+    }
+    if (inside == 0)
+      continue;
+    const float inset = insetSum / static_cast<float>(inside);
     const float t = (static_cast<float>(row) + 0.5f) / static_cast<float>(rows);
-    const float distance =
-        std::min(static_cast<float>(row) + 0.5f, h - row - 0.5f);
-    const float yy = std::max(0.0f, r - distance);
-    const float inset = r - std::sqrt(std::max(0.0f, r * r - yy * yy));
-    span(renderer, left + inset, left + w - inset, first + row,
-         mix(top, bottom, t));
+    SDL_Color shade = mix(top, bottom, t);
+    shade.a = static_cast<Uint8>(std::lround(
+        static_cast<float>(shade.a) * inside / kSubRows));
+    if (shade.a == 0)
+      continue;
+    span(renderer, left + inset, left + w - inset,
+         static_cast<float>(firstRow + row), shade);
   }
 }
 
 void fadeBottomRounded(SDL_Renderer *renderer, float x, float y, float width,
                        float height, float radius, SDL_Color color,
                        Uint8 strength, float exponent) {
+  if (renderer == nullptr || width <= 0.0f || height <= 0.0f)
+    return;
   const float left = deviceX(x);
   const float first = deviceY(y);
   const float w = deviceLength(width);
   const float h = deviceLength(height);
   const float r = deviceLength(radius);
+  const int firstRow = static_cast<int>(std::lround(first));
   const int rows = std::max(1, static_cast<int>(std::lround(h)));
+  // Same vertical sampling as gradientRounded(): the scrim's bottom corners
+  // sit against the card edge, so they stair-step the loudest.
   for (int row = 0; row < rows; ++row) {
+    int inside = 0;
+    float insetSum = 0.0f;
+    for (int part = 0; part < kSubRows; ++part) {
+      const float yy = static_cast<float>(row) + (part + 0.5f) / kSubRows;
+      if (yy <= 0.0f || yy >= h)
+        continue;
+      const float distance = h - yy;
+      const float curve = std::max(0.0f, r - distance);
+      insetSum += r - std::sqrt(std::max(0.0f, r * r - curve * curve));
+      ++inside;
+    }
+    if (inside == 0)
+      continue;
+    const float inset = insetSum / static_cast<float>(inside);
     const float t = (static_cast<float>(row) + 0.5f) / static_cast<float>(rows);
-    const float distance = h - row - 0.5f;
-    const float yy = std::max(0.0f, r - distance);
-    const float inset = r - std::sqrt(std::max(0.0f, r * r - yy * yy));
     const float shade =
         static_cast<float>(strength) * std::pow(std::min(1.0f, t), exponent);
     SDL_Color rowColor = color;
-    rowColor.a = static_cast<Uint8>(std::lround(shade));
+    rowColor.a = static_cast<Uint8>(std::lround(
+        shade * static_cast<float>(inside) / kSubRows));
     if (rowColor.a == 0)
       continue;
-    span(renderer, left + inset, left + w - inset, first + row, rowColor);
+    span(renderer, left + inset, left + w - inset,
+         static_cast<float>(firstRow + row), rowColor);
   }
 }
 
@@ -1438,6 +1476,8 @@ SDL_Color focusColor(float opacity) {
 void roundedBand(SDL_Renderer *renderer, float x, float y, float width,
                  float height, float radius, float thickness,
                  SDL_Color color) {
+  if (renderer == nullptr || width <= 0.0f || height <= 0.0f || color.a == 0)
+    return;
   const float left = deviceX(x);
   const float top = deviceY(y);
   const float boxWidth = deviceLength(width);
@@ -1452,30 +1492,63 @@ void roundedBand(SDL_Renderer *renderer, float x, float y, float width,
   // ending up flush with the control's bottom edge.
   const int firstRow = static_cast<int>(std::lround(top));
   const int rows = std::max(1, static_cast<int>(std::lround(boxHeight)));
+  // The band is sampled down the height of every row, the way ring() samples a
+  // circle. A cap turns from a straight line into an arc inside a single row,
+  // and a row drawn with one sample at its middle comes out hard on both sides
+  // and steps by a pixel along the curve.
+  constexpr int kBandSamples = 8;
   for (int row = 0; row < rows; ++row) {
-    const float distance =
-        std::min(static_cast<float>(row) + 0.5f,
-                 boxHeight - static_cast<float>(row) - 0.5f);
     const float line = static_cast<float>(firstRow + row);
-    const float outerY = std::max(0.0f, radius - distance);
-    const float outerInset =
-        radius - std::sqrt(std::max(0.0f, radius * radius - outerY * outerY));
-    if (distance < thickness) {
-      span(renderer, left + outerInset, left + boxWidth - outerInset, line,
-           color);
+    float outerInsetSum = 0.0f;
+    float innerInsetSum = 0.0f;
+    int capSamples = 0;
+    int sideSamples = 0;
+    for (int part = 0; part < kBandSamples; ++part) {
+      const float local = line + (part + 0.5f) / kBandSamples - top;
+      if (local <= 0.0f || local >= boxHeight)
+        continue;
+      const float distance = std::min(local, boxHeight - local);
+      const float outerY = std::max(0.0f, radius - distance);
+      outerInsetSum +=
+          radius -
+          std::sqrt(std::max(0.0f, radius * radius - outerY * outerY));
+      if (distance < thickness) {
+        ++capSamples;
+        continue;
+      }
+      ++sideSamples;
+      const float innerY = std::max(0.0f, inner - (distance - thickness));
+      innerInsetSum +=
+          inner - std::sqrt(std::max(0.0f, inner * inner - innerY * innerY));
+    }
+    const int samples = capSamples + sideSamples;
+    if (samples == 0)
+      continue;
+    const float outerInset = outerInsetSum / static_cast<float>(samples);
+    SDL_Color shade = color;
+    // A row that is mostly cap is a straight run across the control; a row that
+    // is mostly side is two bars down its flanks.
+    if (capSamples >= sideSamples) {
+      shade.a = static_cast<Uint8>(std::lround(static_cast<float>(color.a) *
+                                              capSamples / kBandSamples));
+      if (shade.a != 0)
+        span(renderer, left + outerInset, left + boxWidth - outerInset, line,
+             shade);
       continue;
     }
-    const float innerY = std::max(0.0f, inner - (distance - thickness));
-    const float innerInset =
-        inner - std::sqrt(std::max(0.0f, inner * inner - innerY * innerY));
+    shade.a = static_cast<Uint8>(std::lround(static_cast<float>(color.a) *
+                                            sideSamples / kBandSamples));
+    if (shade.a == 0)
+      continue;
+    const float innerInset = innerInsetSum / static_cast<float>(sideSamples);
     const float leftEdge = left + outerInset;
     const float leftEnd = left + thickness + innerInset;
     if (leftEnd > leftEdge)
-      span(renderer, leftEdge, leftEnd, line, color);
+      span(renderer, leftEdge, leftEnd, line, shade);
     const float rightEdge = left + boxWidth - outerInset;
     const float rightStart = left + boxWidth - thickness - innerInset;
     if (rightEdge > rightStart)
-      span(renderer, rightStart, rightEdge, line, color);
+      span(renderer, rightStart, rightEdge, line, shade);
   }
 }
 } // namespace

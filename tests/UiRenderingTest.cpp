@@ -595,19 +595,34 @@ int main(int argc, char **argv) {
   int plateBottom = -1;
   int ringTop = -1;
   int ringBottom = -1;
+  // The edges are antialiased now, so a row is counted by the tint it leaves
+  // instead of by an exact colour: a shape drawn over the black canvas lands as
+  // its own colour times its coverage, and a row that is at least half covered
+  // is where the geometric edge sits. Matching the channel ratios keeps a
+  // brighter neighbour (the white ring) from reading as a plate row.
+  const auto coversHalf = [](SDL_Color expected, Uint8 r, Uint8 g, Uint8 b) {
+    const int wanted = std::max({expected.r, expected.g, expected.b});
+    const int seen = std::max({r, g, b});
+    if (wanted <= 0 || seen * 2 < wanted)
+      return false;
+    const auto matches = [&](int channel, int actual, int tolerance) {
+      return std::abs(actual * wanted - channel * seen) <= wanted * tolerance;
+    };
+    return matches(expected.r, r, 12) && matches(expected.g, g, 12) &&
+           matches(expected.b, b, 12);
+  };
   for (int y = 0; y < kCanvasHeight; ++y) {
     const auto *ringPixels = reinterpret_cast<const Uint32 *>(
         static_cast<const Uint8 *>(managementSurface->pixels) +
         y * managementSurface->pitch);
     Uint8 pr, pg, pb, pa;
     SDL_GetRGBA(ringPixels[220], managementSurface->format, &pr, &pg, &pb, &pa);
-    if (pr == teal.r && pg == teal.g && pb == teal.b && pa == teal.a) {
+    if (coversHalf(teal, pr, pg, pb)) {
       if (plateTop < 0)
         plateTop = y;
       plateBottom = y;
     }
-    if (pr == kFocusColor.r && pg == kFocusColor.g && pb == kFocusColor.b &&
-        pa == kFocusColor.a) {
+    if (coversHalf(kFocusColor, pr, pg, pb)) {
       if (ringTop < 0)
         ringTop = y;
       ringBottom = y;
