@@ -37,19 +37,19 @@ void moveSelection(int &selectedGame, int direction, int count);
                                const config::InputPrompts &prompts);
 [[nodiscard]] int homeCardAt(float x, float y, int count, float rowOffset,
                             int page);
-// A page of four cards in one row, plus the optional "more" tile in the first
-// free cell. Everything that walks the shelf counts slots, not games, so an
-// empty card can hold the selection; a full page has no tile at all.
+// The shelf has ten fixed game positions, shown four at a time with the next
+// position peeking in from the right. Empty positions remain selectable cards;
+// More is always the eleventh position after the ten game slots.
 inline constexpr int kHomeGameSlots = 4;
 inline constexpr int kHomeColumns = 4;
 [[nodiscard]] int homeSlotCount(const library::GameLibrary &library);
 // The tile's grid position, or -1 when the page is full.
 [[nodiscard]] int homeMoreSlot(const library::GameLibrary &library);
 
-// The cover wall behind the "more" tile: every game, newest play first. The
-// order is the page's own, so the cursor is an index into it.
+// The cover wall behind the "more" tile: every game ordered by title, without
+// Home's favorite priority. The cursor is an index into this page-local order.
 [[nodiscard]] std::vector<std::size_t>
-recentOrder(const library::GameLibrary &library);
+alphabeticalOrder(const library::GameLibrary &library);
 struct MoreGrid {
   int columns = 0;
   int rows = 0;

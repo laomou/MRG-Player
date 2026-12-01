@@ -598,10 +598,14 @@ bool GameLibrary::refresh() {
             [](const GameEntry &left, const GameEntry &right) {
               if (left.favorite != right.favorite)
                 return left.favorite > right.favorite;
+              const std::string leftTitle = lowerAscii(left.title);
+              const std::string rightTitle = lowerAscii(right.title);
+              if (leftTitle != rightTitle)
+                return leftTitle < rightTitle;
               if (left.platform != right.platform)
                 return static_cast<int>(left.platform) <
                        static_cast<int>(right.platform);
-              return lowerAscii(left.title) < lowerAscii(right.title);
+              return left.id < right.id;
             });
   return true;
 }

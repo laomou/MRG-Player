@@ -282,9 +282,14 @@ void drawHome(SDL_Renderer *renderer, int selectedGame, Uint64 toastUntil, std::
     if (libraryPillVisible()) {
       rounded(renderer, libraryPill.x, libraryPill.y, libraryPill.w,
               libraryPill.h, 23, {4, 10, 26, 145});
-      circle(renderer, libraryPill.x + 26, pillCenterY, 12, style.accent);
-      text(renderer, static_cast<int>(libraryPill.x) + 19, pillLabelY, "+", 2,
-           {18, 18, 33, 255});
+      const float plusCenterX = libraryPill.x + 26.0f;
+      const float plusCenterY = static_cast<float>(pillCenterY);
+      const SDL_Color plusColor{18, 18, 33, 255};
+      circle(renderer, plusCenterX, pillCenterY, 12, style.accent);
+      rounded(renderer, plusCenterX - 6.0f, plusCenterY - 1.0f, 12.0f,
+              2.0f, 1.0f, plusColor);
+      rounded(renderer, plusCenterX - 1.0f, plusCenterY - 6.0f, 2.0f,
+              12.0f, 1.0f, plusColor);
       text(renderer, static_cast<int>(libraryPill.x) + 48, pillLabelY,
            tr(TextId::Library, language), 2, {255, 255, 255, 255});
       const std::string countLabel = std::to_string(libraryCount);
@@ -351,6 +356,8 @@ void drawHome(SDL_Renderer *renderer, int selectedGame, Uint64 toastUntil, std::
   SDL_RenderSetClipRect(renderer, &gridClip);
   for (int slot = 0; slot < kHomePageSize; ++slot) {
     const int index = page * kHomePageSize + slot;
+    if (index >= cellCount)
+      break;
     const bool selected = index == selectedGame;
     const CardBox box = gridCardBox(layout, slot, selected);
     if (index == moreSlot) {
@@ -434,37 +441,24 @@ void drawHome(SDL_Renderer *renderer, int selectedGame, Uint64 toastUntil, std::
 }
 
 
-int homeMoreSlot(const library::GameLibrary &library) {
-  const std::size_t count = library.entries().size();
-  // The first ten games fill fixed shelf positions. Only a library that spills
-  // past them grows the More tile, which is the eleventh position.
-  if (count <= static_cast<std::size_t>(kHomeMaxCards))
-    return -1;
+int homeMoreSlot(const library::GameLibrary &) {
+  // More is the fixed eleventh position, after all ten game placeholders.
   return kHomeMaxCards;
 }
 
 int homeSlotCount(const library::GameLibrary &library) {
-  const int count = static_cast<int>(library.entries().size());
-  const int moreSlot = homeMoreSlot(library);
-  // The shelf itself stops at the tenth game; everything after it lives on the
-  // cover wall, so the More tile is the last position rather than an extra one.
-  if (moreSlot >= 0)
-    return moreSlot + 1;
-  // Always expose one full page so empty cells are still part of the page
-  // shape.
-  return std::max(kHomePageSize, count);
+  // Ten game positions are always visible across the shelf pages. Empty
+  // positions remain cards, and More always follows them as the eleventh cell.
+  return homeMoreSlot(library) + 1;
 }
 
-std::vector<std::size_t> recentOrder(const library::GameLibrary &library) {
+std::vector<std::size_t> alphabeticalOrder(const library::GameLibrary &library) {
   const auto &entries = library.entries();
   std::vector<std::size_t> order(entries.size());
   for (std::size_t index = 0; index < order.size(); ++index)
     order[index] = index;
   std::stable_sort(order.begin(), order.end(),
                    [&entries](std::size_t left, std::size_t right) {
-                     if (entries[left].lastPlayed != entries[right].lastPlayed)
-                       return entries[left].lastPlayed >
-                              entries[right].lastPlayed;
                      std::string leftTitle = entries[left].title;
                      std::string rightTitle = entries[right].title;
                      for (char &c : leftTitle)
