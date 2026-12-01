@@ -100,19 +100,25 @@ BrickUiTranslation BrickInputAdapter::translateForUi(const SDL_Event &source) {
     return result;
   }
 
-  const int direction = axisDirection(source.jaxis.value, *previous);
-  if (direction == *previous)
+  const int previousDirection = *previous;
+  const int direction = axisDirection(source.jaxis.value, previousDirection);
+  if (direction == previousDirection)
     return result;
   *previous = direction;
-  if (direction == 0)
-    return result;
 
+  // Menus treat stick directions like held d-pad buttons. Returning to the
+  // dead zone must release the direction that crossed the threshold, otherwise
+  // the Settings screen's hold-to-repeat timer never stops.
+  const bool released = direction == 0;
+  const int eventDirection = released ? previousDirection : direction;
   result.hasEvent = true;
-  result.event.type = SDL_CONTROLLERBUTTONDOWN;
+  result.event.type = released ? SDL_CONTROLLERBUTTONUP
+                               : SDL_CONTROLLERBUTTONDOWN;
   result.event.cbutton.timestamp = source.jaxis.timestamp;
   result.event.cbutton.which = source.jaxis.which;
-  result.event.cbutton.button = static_cast<Uint8>(direction < 0 ? negative : positive);
-  result.event.cbutton.state = SDL_PRESSED;
+  result.event.cbutton.button =
+      static_cast<Uint8>(eventDirection < 0 ? negative : positive);
+  result.event.cbutton.state = released ? SDL_RELEASED : SDL_PRESSED;
   return result;
 }
 

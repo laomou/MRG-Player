@@ -67,11 +67,32 @@ int main() {
   assert(translated.event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
   assert(!adapter.translateForUi(source).hasEvent);
   source.jaxis.value = 0;
-  assert(!adapter.translateForUi(source).hasEvent);
+  translated = adapter.translateForUi(source);
+  assert(translated.hasEvent);
+  assert(translated.event.type == SDL_CONTROLLERBUTTONUP);
+  assert(translated.event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
+  assert(translated.event.cbutton.state == SDL_RELEASED);
   source.jaxis.value = -25000;
   translated = adapter.translateForUi(source);
   assert(translated.hasEvent);
   assert(translated.event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_LEFT);
+
+  // A downward flick must release its synthetic d-pad button when the stick
+  // returns to center, otherwise Settings focus repeat never stops.
+  adapter.reset();
+  source.jaxis.axis = 1;
+  source.jaxis.value = 25000;
+  translated = adapter.translateForUi(source);
+  assert(translated.hasEvent);
+  assert(translated.event.type == SDL_CONTROLLERBUTTONDOWN);
+  assert(translated.event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_DOWN);
+  assert(translated.event.cbutton.state == SDL_PRESSED);
+  source.jaxis.value = 0;
+  translated = adapter.translateForUi(source);
+  assert(translated.hasEvent);
+  assert(translated.event.type == SDL_CONTROLLERBUTTONUP);
+  assert(translated.event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_DOWN);
+  assert(translated.event.cbutton.state == SDL_RELEASED);
 
   std::cout << "Brick raw button and UI translations passed\n";
   return 0;
