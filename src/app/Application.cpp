@@ -29,6 +29,7 @@
 #include "model/Game.hpp"
 #include "platform/BrickLed.hpp"
 #include "platform/RomFilePicker.hpp"
+#include "runtime/GameSession.hpp"
 #include "runtime/IGameRuntime.hpp"
 #include "runtime/RuntimeRegistry.hpp"
 #include "runtime/libretro/CoreManager.hpp"
@@ -422,7 +423,8 @@ int Application::run(int argc, char **argv) {
                : 0;
   };
   runtime::RuntimeRegistry runtimeRegistry;
-  std::unique_ptr<runtime::IGameRuntime> activeRuntime;
+  library::GameLibrary gameLibrary;
+  runtime::GameSession session(gameLibrary);
 
   // Port 1 takes the preferred pad; port 2 gets the next free pad so two
   // people can play without touching the settings.
@@ -450,41 +452,20 @@ int Application::run(int argc, char **argv) {
       settings.preferredControllerGuid2 = openedControllerGuid(controller2);
   };
   auto syncPlayerControllers = [&] {
-    if (!activeRuntime)
+    if (!session.runtime())
       return;
 #if defined(MRG_PLATFORM_TRIMUI)
     if (brickJoystick != nullptr) {
-      activeRuntime->setPlayerController(
+      session.runtime()->setPlayerController(
           0, SDL_JoystickInstanceID(brickJoystick));
-      activeRuntime->setPlayerController(1, instanceIdOf(controller));
+      session.runtime()->setPlayerController(1, instanceIdOf(controller));
       return;
     }
 #endif
-    activeRuntime->setPlayerController(0, instanceIdOf(controller));
-    activeRuntime->setPlayerController(1, instanceIdOf(controller2));
-  };
-  // A game may carry its own display override, so the effective options are
-  // resolved once into activeVideo and every other path just re-applies them.
-  runtime::VideoOptions activeVideo;
-  auto syncVideoOptions = [&] {
-    if (!activeRuntime)
-      return;
-    activeRuntime->setVideoOptions(activeVideo);
-  };
-  auto syncAudioOptions = [&] {
-    if (!activeRuntime)
-      return;
-    activeRuntime->setMuted(settings.audioMuted);
-    activeRuntime->setFastForwardAudio(settings.fastForwardAudio != 0);
-  };
-  auto syncPlaybackOptions = [&] {
-    if (!activeRuntime)
-      return;
-    activeRuntime->setRewindEnabled(settings.rewind);
-    activeRuntime->setRunaheadFrames(settings.runahead);
+    session.runtime()->setPlayerController(0, instanceIdOf(controller));
+    session.runtime()->setPlayerController(1, instanceIdOf(controller2));
   };
   openSecondController();
-  library::GameLibrary gameLibrary;
   if (!gameLibrary.initialize()) {
     std::fprintf(stderr, "Game library unavailable: %s\n",
                  std::string(gameLibrary.error()).c_str());
@@ -620,7 +601,8 @@ int Application::run(int argc, char **argv) {
     clearStateSlots();
     for (int slot = 0; slot < ui::kStateSlotCount; ++slot) {
       const runtime::StateInfo info =
-          activeRuntime ? activeRuntime->stateInfo(slot) : runtime::StateInfo{};
+          session.runtime() ? session.runtime()->stateInfo(slot)
+                            : runtime::StateInfo{};
       stateSlots[static_cast<std::size_t>(slot)].present = info.present;
       stateSlots[static_cast<std::size_t>(slot)].savedAt = info.savedAt;
       stateSlots[static_cast<std::size_t>(slot)].playTime = info.playTime;
@@ -634,27 +616,6 @@ int Application::run(int argc, char **argv) {
       SDL_FreeSurface(surface);
     }
   };
-  game::GameKey activeGame;
-  std::string activeGameTitle;
-  auto globalVideoOptions = [&] {
-    runtime::VideoOptions video;
-    video.aspect = static_cast<runtime::AspectMode>(
-        std::clamp(settings.videoAspect, 0, 2));
-    video.integerScale = settings.videoIntegerScale;
-    video.overscan =
-        std::clamp(settings.videoOverscan, 0, runtime::kMaxOverscan);
-    return video;
-  };
-  // A per-game override wins; games without one follow the global settings.
-  auto gameVideoOptions = [&]() {
-    runtime::VideoOptions video = globalVideoOptions();
-    if (!activeGame.id.empty())
-      (void)gameLibrary.videoOverride(activeGame, video);
-    return video;
-  };
-  auto refreshActiveVideo = [&] { activeVideo = gameVideoOptions(); };
-  Uint64 sessionActiveSince = 0;
-  Uint64 sessionAccumulatedMs = 0;
   Uint64 toastUntil = 0;
   std::string toastMessage;
   Uint64 lastAxisMove = 0;
@@ -766,8 +727,8 @@ int Application::run(int argc, char **argv) {
     const int nextIndex =
         currentIndex < 0 ? (direction > 0 ? 0 : count - 1)
                          : ((currentIndex + direction) % count + count) % count;
-    if (activeRuntime)
-      activeRuntime->releaseInput();
+    if (session.runtime())
+      session.runtime()->releaseInput();
     if (slot != nullptr)
       SDL_GameControllerClose(slot);
     slot = SDL_GameControllerOpen(
@@ -813,14 +774,7 @@ int Application::run(int argc, char **argv) {
       SDL_SetWindowFullscreen(
           window, settings.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
     }
-    if (activeRuntime) {
-      activeRuntime->setVolume(settings.volume);
-      activeRuntime->setInputBindings(settings.input);
-    }
-    refreshActiveVideo();
-    syncVideoOptions();
-    syncAudioOptions();
-    syncPlaybackOptions();
+    session.applySettings(settings);
     saveSettings(settings);
 #if defined(MRG_PLATFORM_TRIMUI)
     syncCaseLighting();
@@ -837,7 +791,7 @@ int Application::run(int argc, char **argv) {
     if (brickJoystick != nullptr && device == ui::ControlHelpDevice::Controller)
       device = ui::ControlHelpDevice::Brick;
 #endif
-    return ui::gameControlHelp(activeGame.platform, settings.input, device,
+    return ui::gameControlHelp(session.key().platform, settings.input, device,
                                resolvedControllerStyle(), currentLanguage());
   };
   auto showToast = [&](i18n::TextId id, Uint64 duration = 2800) {
@@ -886,72 +840,30 @@ int Application::run(int argc, char **argv) {
     settingsRailFocus = true;
     screen = Screen::Settings;
   };
-  auto pauseSessionClock = [&] {
-    if (sessionActiveSince != 0) {
-      sessionAccumulatedMs += SDL_GetTicks64() - sessionActiveSince;
-      sessionActiveSince = 0;
-    }
-  };
-  auto resumeSessionClock = [&] {
-    if (sessionActiveSince == 0)
-      sessionActiveSince = SDL_GetTicks64();
-  };
-  auto recordCurrentSession = [&] {
-    pauseSessionClock();
-    if (!activeGame.id.empty()) {
-      const std::uint64_t seconds = sessionAccumulatedMs / 1000;
-      if (!gameLibrary.recordPlaySession(
-              activeGame, seconds,
-              static_cast<std::int64_t>(std::time(nullptr)))) {
+  auto finishSession = [&] {
+    if (const auto finished = session.finish()) {
+      if (!finished->error.empty())
         std::fprintf(stderr, "Metadata update failed: %s\n",
-                     std::string(gameLibrary.error()).c_str());
-      }
-      const int refreshed = gameLibrary.indexOf(activeGame);
+                     finished->error.c_str());
+      const int refreshed = gameLibrary.indexOf(finished->key);
       if (refreshed >= 0)
         selectedGame = refreshed;
     }
-    activeGame = {};
-    activeGameTitle.clear();
-    sessionAccumulatedMs = 0;
   };
   auto startGame = [&](const library::GameEntry &gameEntry) {
     if (gameEntry.filePath.empty()) {
       showToast(i18n::TextId::ChooseRom);
       return false;
     }
-    if (!runtimeRegistry.supports(gameEntry.platform)) {
-      const std::string message =
-          "No installed runtime supports this game format";
-      std::fprintf(stderr, "%s\n", message.c_str());
-      toastMessage = message;
+    const auto result = session.start(gameEntry, renderer, settings);
+    if (!result.ok) {
+      std::fprintf(stderr, "%s\n", result.error.c_str());
+      toastMessage = result.error;
       toastUntil = SDL_GetTicks64() + 3500;
       return false;
     }
-    std::unique_ptr<runtime::IGameRuntime> nextRuntime =
-        runtimeRegistry.create(gameEntry.platform);
-    if (nextRuntime)
-      nextRuntime->setInputBindings(settings.input);
-    if (!nextRuntime ||
-        !nextRuntime->load(gameEntry, renderer, settings.volume)) {
-      const std::string message =
-          nextRuntime ? std::string(nextRuntime->error())
-                      : "No installed runtime supports this platform";
-      std::fprintf(stderr, "%s\n", message.c_str());
-      toastMessage = message;
-      toastUntil = SDL_GetTicks64() + 3500;
-      return false;
-    }
-    activeRuntime = std::move(nextRuntime);
-    activeGame = gameEntry.key();
-    activeGameTitle = gameEntry.title;
-    refreshActiveVideo();
-    syncVideoOptions();
-    syncAudioOptions();
-    syncPlaybackOptions();
     syncPlayerControllers();
-    sessionAccumulatedMs = 0;
-    sessionActiveSince = SDL_GetTicks64();
-    gameEntryHintSince = sessionActiveSince;
+    gameEntryHintSince = SDL_GetTicks64();
     gameEntryHintVisible = true;
     gameOrigin = screen == Screen::More       ? Screen::More
                  : screen == Screen::Management ? managementOrigin
@@ -960,7 +872,7 @@ int Application::run(int argc, char **argv) {
     SDL_SetWindowTitle(
         window, (std::string("MRG Player - ") + gameEntry.title).c_str());
     std::fprintf(stdout, "Loaded %s with %s\n", gameEntry.filePath.c_str(),
-                 std::string(activeRuntime->name()).c_str());
+                 std::string(session.runtime()->name()).c_str());
     return true;
   };
   // The shelf ends on a tile, not on a game: confirming there opens the cover
@@ -1079,15 +991,9 @@ int Application::run(int argc, char **argv) {
     moreCursor = std::max(0, moreCursor);
   };
   auto leaveGame = [&] {
-    const game::GameKey finishedKey = activeGame;
-    recordCurrentSession();
+    const game::GameKey finishedKey = session.key();
+    finishSession();
     rewindHeld = false;
-    if (activeRuntime) {
-      activeRuntime->setFastForward(false);
-      activeRuntime->setSlowMotion(false);
-      activeRuntime->stop();
-    }
-    activeRuntime.reset();
     clearStateSlots();
     if (options.directGame) {
       // Started from the desktop's game list: leaving the game goes back to the
@@ -1104,24 +1010,20 @@ int Application::run(int argc, char **argv) {
     SDL_SetWindowTitle(window, "MRG Player");
   };
   auto resumeGame = [&] {
-    if (!activeRuntime)
+    if (!session.runtime())
       return;
-    activeRuntime->setPaused(false);
-    resumeSessionClock();
+    session.setPaused(false);
     pauseFeedback.clear();
     screen = Screen::Game;
   };
   auto enterPause = [&] {
-    if (!activeRuntime)
+    if (!session.runtime())
       return;
-    activeRuntime->setPaused(true);
-    activeRuntime->setFastForward(false);
-    activeRuntime->setSlowMotion(false);
+    session.setPaused(true);
     rewindHeld = false;
 #if defined(MRG_PLATFORM_TRIMUI)
     brickInput.reset();
 #endif
-    pauseSessionClock();
     gameEntryHintVisible = false;
     pauseControlHelp = false;
     controlHelpPage = 0;
@@ -1355,12 +1257,12 @@ int Application::run(int argc, char **argv) {
   // F1 and F2 reach us as stick clicks, and the panel has no sticks, so the
   // two function keys save and reload the running game from the current slot.
   auto quickState = [&](bool save) {
-    if (!activeRuntime)
+    if (!session.runtime())
       return;
     std::string stateError;
     const runtime::StateStatus status =
-        save ? activeRuntime->saveState(stateSlot, stateError)
-             : activeRuntime->loadState(stateSlot, stateError);
+        save ? session.runtime()->saveState(stateSlot, stateError)
+             : session.runtime()->loadState(stateSlot, stateError);
     if (status == runtime::StateStatus::Saved) {
       refreshStateSlots();
       showBanner(i18n::tr(i18n::TextId::StateSaved, currentLanguage()));
@@ -1392,8 +1294,8 @@ int Application::run(int argc, char **argv) {
 #if defined(MRG_PLATFORM_TRIMUI)
   auto adjustVolume = [&](int direction) {
     settings.volume = std::clamp(settings.volume + direction * 10, 0, 100);
-    if (activeRuntime)
-      activeRuntime->setVolume(settings.volume);
+    if (session.runtime())
+      session.runtime()->setVolume(settings.volume);
     saveSettings(settings);
     showBanner(std::string(i18n::tr(i18n::TextId::MasterVolume,
                                     currentLanguage())) +
@@ -1403,7 +1305,8 @@ int Application::run(int argc, char **argv) {
   auto toggleMute = [&] {
     settings.audioMuted = !settings.audioMuted;
     saveSettings(settings);
-    syncAudioOptions();
+    if (session.runtime())
+      session.runtime()->setMuted(settings.audioMuted);
     showBanner(
         std::string(i18n::tr(i18n::TextId::Mute, currentLanguage())) + ": " +
         i18n::tr(settings.audioMuted ? i18n::TextId::On : i18n::TextId::Off,
@@ -1420,27 +1323,26 @@ int Application::run(int argc, char **argv) {
   auto openPauseVideoPanel = [&] {
     pauseVideoPanel = true;
     pauseVideoRow = 0;
-    pauseVideo.aspect = static_cast<int>(activeVideo.aspect);
-    pauseVideo.integerScale = activeVideo.integerScale;
-    pauseVideo.overscan = activeVideo.overscan;
+    pauseVideo.aspect = static_cast<int>(session.video().aspect);
+    pauseVideo.integerScale = session.video().integerScale;
+    pauseVideo.overscan = session.video().overscan;
     runtime::VideoOptions probe;
     pauseVideo.overrideEnabled =
-        !activeGame.id.empty() &&
-        gameLibrary.videoOverride(activeGame, probe);
+        !session.key().id.empty() &&
+        gameLibrary.videoOverride(session.key(), probe);
   };
   // Edits preview on the running picture; leaving the panel without an
   // override restores whatever the game used before.
   auto closePauseVideoPanel = [&] {
     pauseVideoPanel = false;
     if (!pauseVideo.overrideEnabled) {
-      activeVideo = gameVideoOptions();
-      syncVideoOptions();
+      session.applySettings(settings);
     }
   };
   auto commitPauseVideo = [&] {
-    if (activeGame.id.empty() || !pauseVideo.overrideEnabled)
+    if (session.key().id.empty() || !pauseVideo.overrideEnabled)
       return;
-    if (!gameLibrary.setVideoOverride(activeGame, pauseVideoOptions())) {
+    if (!gameLibrary.setVideoOverride(session.key(), pauseVideoOptions())) {
       std::fprintf(stderr, "Display override failed: %s\n",
                    std::string(gameLibrary.error()).c_str());
     }
@@ -1448,19 +1350,17 @@ int Application::run(int argc, char **argv) {
   auto togglePauseVideoOverride = [&] {
     if (pauseVideo.overrideEnabled) {
       pauseVideo.overrideEnabled = false;
-      if (!activeGame.id.empty())
-        (void)gameLibrary.clearVideoOverride(activeGame);
-      activeVideo = globalVideoOptions();
-      pauseVideo.aspect = static_cast<int>(activeVideo.aspect);
-      pauseVideo.integerScale = activeVideo.integerScale;
-      pauseVideo.overscan = activeVideo.overscan;
-      syncVideoOptions();
+      if (!session.key().id.empty())
+        (void)gameLibrary.clearVideoOverride(session.key());
+      session.applySettings(settings);
+      pauseVideo.aspect = static_cast<int>(session.video().aspect);
+      pauseVideo.integerScale = session.video().integerScale;
+      pauseVideo.overscan = session.video().overscan;
       return;
     }
     pauseVideo.overrideEnabled = true;
     commitPauseVideo();
-    activeVideo = pauseVideoOptions();
-    syncVideoOptions();
+    session.previewVideo(pauseVideoOptions());
   };
   auto adjustPauseVideo = [&](int row, int direction) {
     if (row == 0) {
@@ -1474,8 +1374,7 @@ int Application::run(int argc, char **argv) {
       togglePauseVideoOverride();
       return;
     }
-    activeVideo = pauseVideoOptions();
-    syncVideoOptions();
+    session.previewVideo(pauseVideoOptions());
     commitPauseVideo();
   };
   auto activatePauseVideoRow = [&] {
@@ -1486,7 +1385,7 @@ int Application::run(int argc, char **argv) {
   };
   auto coreOptionList = [&]() -> const runtime::CoreOptionList & {
     static const runtime::CoreOptionList empty;
-    return activeRuntime ? activeRuntime->coreOptions() : empty;
+    return session.runtime() ? session.runtime()->coreOptions() : empty;
   };
   auto clampCoreOptionScroll = [&] {
     const int total = static_cast<int>(coreOptionList().size());
@@ -1517,9 +1416,9 @@ int Application::run(int argc, char **argv) {
   // Changing a value tells the core through the environment callback; the
   // runtime persists it and flags the next GET_VARIABLE_UPDATE.
   auto changePauseCoreOption = [&](int direction) {
-    if (!activeRuntime)
+    if (!session.runtime())
       return;
-    const auto &options = activeRuntime->coreOptions();
+    const auto &options = session.runtime()->coreOptions();
     if (options.empty())
       return;
     const int index = std::clamp(pauseCoreOptionCursor, 0,
@@ -1531,7 +1430,7 @@ int Application::run(int argc, char **argv) {
     const int count = static_cast<int>(option.values.size());
     const int selected =
         (static_cast<int>(option.selected) + direction + count) % count;
-    if (!activeRuntime->setCoreOption(
+    if (!session.runtime()->setCoreOption(
             option.key,
             option.values[static_cast<std::size_t>(selected)].value)) {
       std::fprintf(stderr, "Core option %s refused a new value\n",
@@ -1539,19 +1438,19 @@ int Application::run(int argc, char **argv) {
     }
   };
   auto resetPauseCoreOptions = [&] {
-    if (activeRuntime)
-      activeRuntime->resetCoreOptions();
+    if (session.runtime())
+      session.runtime()->resetCoreOptions();
   };
   auto executePauseAction = [&] {
-    if (!activeRuntime)
+    if (!session.runtime())
       return;
     if (pauseAction == 0) {
       resumeGame();
       return;
     }
     if (pauseAction == 3) {
-      activeRuntime->setFastForward(false);
-      activeRuntime->reset();
+      session.runtime()->setFastForward(false);
+      session.runtime()->reset();
       resumeGame();
       return;
     }
@@ -1574,8 +1473,8 @@ int Application::run(int argc, char **argv) {
     }
     std::string stateError;
     const runtime::StateStatus status =
-        pauseAction == 1 ? activeRuntime->saveState(stateSlot, stateError)
-                         : activeRuntime->loadState(stateSlot, stateError);
+        pauseAction == 1 ? session.runtime()->saveState(stateSlot, stateError)
+                         : session.runtime()->loadState(stateSlot, stateError);
     if (status == runtime::StateStatus::Saved) {
       refreshStateSlots();
       showPauseFeedback(i18n::TextId::StateSaved);
@@ -1780,16 +1679,16 @@ int Application::run(int argc, char **argv) {
         paths::toUtf8(paths::fromUtf8(options.romPath).stem()), "Smoke Test",
         options.romPath, game::detectPlatform(options.romPath)};
     startupRomFailed = !startGame(smokeGame);
-    if (!startupRomFailed && options.smokePause && activeRuntime) {
+    if (!startupRomFailed && options.smokePause && session.runtime()) {
       for (int frame = 0; frame < 4; ++frame) {
         SDL_Delay(18);
-        activeRuntime->update();
+        session.runtime()->update();
       }
       std::string stateError;
       const runtime::StateStatus saved =
-          activeRuntime->saveState(0, stateError);
+          session.runtime()->saveState(0, stateError);
       const runtime::StateStatus loaded =
-          activeRuntime->loadState(0, stateError);
+          session.runtime()->loadState(0, stateError);
       if (saved != runtime::StateStatus::Saved ||
           loaded != runtime::StateStatus::Loaded) {
         std::fprintf(stderr, "Save-state smoke failed: %s\n",
@@ -1799,41 +1698,41 @@ int Application::run(int argc, char **argv) {
       } else {
         // Exercise fast-forward, the reset button and a cold power cycle so a
         // broken path fails the smoke run instead of shipping silently.
-        activeRuntime->setFastForward(true);
+        session.runtime()->setFastForward(true);
         // Run part of the fast-forward stretch with the audible policy so both
         // branches of the audio handling are exercised.
-        activeRuntime->setFastForwardAudio(true);
+        session.runtime()->setFastForwardAudio(true);
         for (int frame = 0; frame < 4; ++frame) {
           SDL_Delay(6);
-          activeRuntime->update();
+          session.runtime()->update();
         }
-        activeRuntime->setFastForwardAudio(false);
-        activeRuntime->setFastForward(false);
-        activeRuntime->reset();
-        activeRuntime->powerCycle();
+        session.runtime()->setFastForwardAudio(false);
+        session.runtime()->setFastForward(false);
+        session.runtime()->reset();
+        session.runtime()->powerCycle();
         for (int frame = 0; frame < 2; ++frame) {
           SDL_Delay(18);
-          activeRuntime->update();
+          session.runtime()->update();
         }
-        if (!activeRuntime->error().empty()) {
+        if (!session.runtime()->error().empty()) {
           std::fprintf(stderr, "Reset/power-cycle smoke failed: %s\n",
-                       std::string(activeRuntime->error()).c_str());
+                       std::string(session.runtime()->error()).c_str());
           startupRomFailed = true;
           running = false;
         } else {
           // Pause features: one-frame stepping, slow motion, and the slot
           // metadata the pause card reads back.
-          activeRuntime->setSlowMotion(true);
-          activeRuntime->update();
-          activeRuntime->setSlowMotion(false);
-          activeRuntime->stepFrame();
-          activeRuntime->stepFrame();
+          session.runtime()->setSlowMotion(true);
+          session.runtime()->update();
+          session.runtime()->setSlowMotion(false);
+          session.runtime()->stepFrame();
+          session.runtime()->stepFrame();
           // Mute hotkey: flip it on and straight back off so the saved setting
           // survives, while the banner below still proves the path ran.
           toggleMute();
           toggleMute();
           enterPause();
-          const runtime::StateInfo info = activeRuntime->stateInfo(0);
+          const runtime::StateInfo info = session.runtime()->stateInfo(0);
           if (!info.present || info.thumbnailPath.empty()) {
             std::fprintf(stderr, "State metadata smoke failed\n");
             startupRomFailed = true;
@@ -2074,16 +1973,16 @@ int Application::run(int argc, char **argv) {
             instanceIdOf(controller) == event.cdevice.which) {
           SDL_GameControllerClose(controller);
           controller = nullptr;
-          if (activeRuntime)
-            activeRuntime->releaseInput();
+          if (session.runtime())
+            session.runtime()->releaseInput();
           controller =
               openPreferredController(settings.preferredControllerGuid);
         } else if (controller2 != nullptr &&
                    instanceIdOf(controller2) == event.cdevice.which) {
           SDL_GameControllerClose(controller2);
           controller2 = nullptr;
-          if (activeRuntime)
-            activeRuntime->releaseInput();
+          if (session.runtime())
+            session.runtime()->releaseInput();
           openSecondController();
         }
         syncPlayerControllers();
@@ -2106,8 +2005,8 @@ int Application::run(int argc, char **argv) {
           SDL_JoystickClose(brickJoystick);
           brickJoystick = nullptr;
           brickInput.reset();
-          if (activeRuntime)
-            activeRuntime->releaseInput();
+          if (session.runtime())
+            session.runtime()->releaseInput();
           brickJoystick = openBrickJoystick();
           syncPlayerControllers();
         }
@@ -2117,8 +2016,8 @@ int Application::run(int argc, char **argv) {
 
       if (event.type == SDL_WINDOWEVENT &&
           event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
-        if (activeRuntime)
-          activeRuntime->releaseInput();
+        if (session.runtime())
+          session.runtime()->releaseInput();
       }
 
       // The quit dialog is modal: it takes every event from every device, and
@@ -2129,10 +2028,10 @@ int Application::run(int argc, char **argv) {
         // The dialog owns the presses, but releases still belong to the game:
         // a button held when the dialog opened must not stay pressed after it
         // closes, and the game keeps running underneath the dialog.
-        if (activeRuntime && (event.type == SDL_KEYUP ||
+        if (session.runtime() && (event.type == SDL_KEYUP ||
                               event.type == SDL_CONTROLLERBUTTONUP ||
                               event.type == SDL_CONTROLLERAXISMOTION)) {
-          activeRuntime->handleEvent(event);
+          session.runtime()->handleEvent(event);
         }
         if (event.type == SDL_KEYDOWN && event.key.repeat == 0) {
           const SDL_Keycode key = event.key.keysym.sym;
@@ -2202,8 +2101,8 @@ int Application::run(int argc, char **argv) {
             config::keyboardBindings(settings.input, player)[index] =
                 event.key.keysym.sym;
             saveSettings(settings);
-            if (activeRuntime)
-              activeRuntime->setInputBindings(settings.input);
+            if (session.runtime())
+              session.runtime()->setInputBindings(settings.input);
           }
           if (player == 0 || escape)
             bindingCapture = false;
@@ -2214,8 +2113,8 @@ int Application::run(int argc, char **argv) {
           config::controllerBindings(settings.input, player)[index] =
               static_cast<SDL_GameControllerButton>(event.cbutton.button);
           saveSettings(settings);
-          if (activeRuntime)
-            activeRuntime->setInputBindings(settings.input);
+          if (session.runtime())
+            session.runtime()->setInputBindings(settings.input);
           bindingCapture = false;
           continue;
         }
@@ -2252,16 +2151,16 @@ int Application::run(int argc, char **argv) {
             event.key.keysym.sym == SDLK_TAB) {
           if (event.type == SDL_KEYDOWN && event.key.repeat != 0)
             continue;
-          if (activeRuntime)
-            activeRuntime->setFastForward(event.type == SDL_KEYDOWN);
+          if (session.runtime())
+            session.runtime()->setFastForward(event.type == SDL_KEYDOWN);
           continue;
         }
         if ((event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) &&
             event.key.keysym.sym == SDLK_LSHIFT) {
           if (event.type == SDL_KEYDOWN && event.key.repeat != 0)
             continue;
-          if (activeRuntime)
-            activeRuntime->setSlowMotion(event.type == SDL_KEYDOWN);
+          if (session.runtime())
+            session.runtime()->setSlowMotion(event.type == SDL_KEYDOWN);
           continue;
         }
         if ((event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) &&
@@ -2280,11 +2179,11 @@ int Application::run(int argc, char **argv) {
 #if defined(MRG_PLATFORM_TRIMUI)
         } else if (fromBrick && input::brickMenuPressed(event)) {
           enterPause();
-        } else if (fromBrick && activeRuntime) {
-          activeRuntime->handleRawJoystickEvent(event);
+        } else if (fromBrick && session.runtime()) {
+          session.runtime()->handleRawJoystickEvent(event);
 #endif
-        } else if (activeRuntime) {
-          activeRuntime->handleEvent(event);
+        } else if (session.runtime()) {
+          session.runtime()->handleEvent(event);
         }
         continue;
       }
@@ -2420,15 +2319,15 @@ int Application::run(int argc, char **argv) {
           else if (key == SDLK_RIGHT)
             stateSlot = (stateSlot + 1) % ui::kStateSlotCount;
           else if (key == SDLK_PERIOD) {
-            if (activeRuntime)
-              activeRuntime->stepFrame();
+            if (session.runtime())
+              session.runtime()->stepFrame();
           } else if (key == SDLK_RETURN || key == SDLK_SPACE)
             executePauseAction();
         } else if (event.type == SDL_CONTROLLERBUTTONDOWN) {
           const Uint8 button = event.cbutton.button;
           if (button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) {
-            if (activeRuntime)
-              activeRuntime->stepFrame();
+            if (session.runtime())
+              session.runtime()->stepFrame();
             continue;
           }
           if (button == SDL_CONTROLLER_BUTTON_B ||
@@ -2564,8 +2463,8 @@ int Application::run(int argc, char **argv) {
         } else if (screen == Screen::Settings) {
           if (key == SDLK_r && settingCategory == 3 && !settingsRailFocus) {
             settings.input = config::defaultInputBindings();
-            if (activeRuntime)
-              activeRuntime->setInputBindings(settings.input);
+            if (session.runtime())
+              session.runtime()->setInputBindings(settings.input);
             saveSettings(settings);
           } else if (key == SDLK_r && settingCategory == 5 &&
                      !settingsRailFocus) {
@@ -2847,8 +2746,8 @@ int Application::run(int argc, char **argv) {
           } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_Y &&
                      settingCategory == 3 && !settingsRailFocus) {
             settings.input = config::defaultInputBindings();
-            if (activeRuntime)
-              activeRuntime->setInputBindings(settings.input);
+            if (session.runtime())
+              session.runtime()->setInputBindings(settings.input);
             saveSettings(settings);
           }
         } else if (managementDialog == ui::ManagementDialog::Menu) {
@@ -3062,14 +2961,14 @@ int Application::run(int argc, char **argv) {
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderClear(renderer);
     if (screen == Screen::Game) {
-      if (activeRuntime) {
+      if (session.runtime()) {
         // Holding the rewind key stops the clock and walks the snapshots
         // backwards; releasing it resumes from the restored point in time.
         if (rewindHeld)
-          (void)activeRuntime->rewindStep();
+          (void)session.runtime()->rewindStep();
         else
-          activeRuntime->update();
-        activeRuntime->render(renderer);
+          session.runtime()->update();
+        session.runtime()->render(renderer);
         if (gameEntryHintVisible) {
           const Uint64 elapsed = SDL_GetTicks64() - gameEntryHintSince;
           if (ui::gameEntryHintOpacity(elapsed) <= 0)
@@ -3080,8 +2979,8 @@ int Application::run(int argc, char **argv) {
         }
       }
     } else if (screen == Screen::Pause) {
-      if (activeRuntime) {
-        activeRuntime->render(renderer);
+      if (session.runtime()) {
+        session.runtime()->render(renderer);
         const SDL_Color accent = ui::accentColor(settings.accent);
         if (pauseControlHelp) {
           ui::drawControlHelp(renderer, currentControlHelp(), controlHelpPage,
@@ -3089,13 +2988,13 @@ int Application::run(int argc, char **argv) {
         } else if (pauseCoreOptionsPanel) {
           ui::drawPauseCoreOptionsPanel(renderer, pauseCoreOptionCursor,
                                         pauseCoreOptionScroll,
-                                        activeRuntime->coreOptions(),
+                                        session.runtime()->coreOptions(),
                                         currentLanguage(), accent);
         } else if (pauseVideoPanel) {
           ui::drawPauseVideoPanel(renderer, pauseVideoRow, pauseVideo,
                                   currentLanguage(), accent);
         } else {
-          ui::drawPauseMenu(renderer, activeGameTitle, options.directGame,
+          ui::drawPauseMenu(renderer, session.title(), options.directGame,
                             pauseAction, stateSlot, stateSlots, pauseFeedback,
                             pauseFeedbackUntil, currentLanguage(), prompts,
                             accent);
@@ -3328,10 +3227,7 @@ int Application::run(int argc, char **argv) {
   }
 
   coreManager.finishInstall();
-  if (activeRuntime) {
-    recordCurrentSession();
-    activeRuntime->stop();
-  }
+  finishSession();
   if (settings.rememberSelection)
     settings.selectedGame = selectedGame;
   if (options.languageOverride < 0)
