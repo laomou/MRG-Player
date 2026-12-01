@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -32,8 +31,7 @@
 #include "platform/RomFilePicker.hpp"
 #include "runtime/IGameRuntime.hpp"
 #include "runtime/RuntimeRegistry.hpp"
-#include "runtime/libretro/CoreDiscovery.hpp"
-#include "runtime/libretro/CoreInstaller.hpp"
+#include "runtime/libretro/CoreManager.hpp"
 #include "util/ImageFile.hpp"
 #include "util/Updater.hpp"
 #include "util/Utf8Path.hpp"
@@ -58,30 +56,6 @@ constexpr bool kCoreDownloadEnabled = true;
 #else
 constexpr bool kCoreDownloadEnabled = false;
 #endif
-
-// One install at a time, run on an SDL thread so a slow network never freezes
-// the launcher; the frame loop polls the flag and joins the thread.
-struct CoreInstallJob {
-  runtime::libretro::CorePackage package;
-  std::string directory;
-  std::atomic<bool> *done = nullptr;
-  bool *ok = nullptr;
-  std::string *message = nullptr;
-};
-
-int runCoreInstall(void *data) {
-  auto *job = static_cast<CoreInstallJob *>(data);
-  const runtime::libretro::InstallOutcome outcome =
-      runtime::libretro::installCore(job->package, job->directory);
-  if (job->ok != nullptr)
-    *job->ok = outcome.ok;
-  if (job->message != nullptr)
-    *job->message = outcome.message;
-  if (job->done != nullptr)
-    job->done->store(true);
-  delete job;
-  return 0;
-}
 
 constexpr game::GamePlatform kInstallerPlatforms[] = {
     game::GamePlatform::Nes,   game::GamePlatform::Gba,
@@ -590,12 +564,7 @@ int Application::run(int argc, char **argv) {
   bool smokeSettingsAbout = false;
 #endif
   std::vector<ui::CoreRow> coreRows;
-  std::atomic<bool> coreInstallBusy{false};
-  std::atomic<bool> coreInstallDone{false};
-  bool coreInstallOk = false;
-  std::string coreInstallMessage;
-  SDL_Thread *coreInstallThread = nullptr;
-  int coreInstallRow = 0;
+  runtime::libretro::CoreManager coreManager;
   bool bindingCapture = false;
   // Closing the launcher asks first, the way a console does; 0 keeps the
   // cancel button focused so a stray key never ends the session.
@@ -883,22 +852,12 @@ int Application::run(int argc, char **argv) {
     for (game::GamePlatform platform : kInstallerPlatforms) {
       ui::CoreRow entry;
       entry.platform = std::string(game::platformDescriptor(platform).displayName);
-      const std::vector<std::string> candidates =
-          runtime::libretro::coreCandidates(platform);
-      if (!candidates.empty())
-        entry.core = candidates.front();
-      const std::string installed = runtime::libretro::findCore(platform);
-      entry.installed = !installed.empty();
-      if (entry.installed) {
-        entry.core = paths::toUtf8(paths::fromUtf8(installed).filename());
-        std::error_code sizeError;
-        const std::uintmax_t bytes =
-            std::filesystem::file_size(paths::fromUtf8(installed), sizeError);
-        if (!sizeError && bytes > 0)
-          entry.size = formatCoreSize(bytes);
-      }
-      const bool downloading =
-          coreInstallBusy && coreInstallRow == static_cast<int>(coreRows.size());
+      const auto status = coreManager.inspect(platform);
+      entry.core = status.libraryName;
+      entry.installed = status.installed;
+      if (status.bytes > 0)
+        entry.size = formatCoreSize(status.bytes);
+      const bool downloading = status.installing;
       entry.status = i18n::tr(
           downloading ? i18n::TextId::CoreDownloading
                       : (entry.installed ? i18n::TextId::CoreInstalled
@@ -908,37 +867,16 @@ int Application::run(int argc, char **argv) {
     }
   };
   auto startCoreInstall = [&](int row) {
-    if (coreInstallBusy || row < 0 ||
+    if (coreManager.busy() || row < 0 ||
         row >= static_cast<int>(std::size(kInstallerPlatforms))) {
       return;
     }
-    if (!kCoreDownloadEnabled) {
-      // The pak already carries every core; say so instead of opening a job
-      // that could only fail at the end of a download.
+    const auto outcome = coreManager.startInstall(kInstallerPlatforms[row]);
+    if (!outcome.ok) {
+      std::fprintf(stderr, "core install: %s\n", outcome.message.c_str());
       showToast(i18n::TextId::CoreInstallFailedBanner);
       return;
     }
-    const runtime::libretro::CorePackage *chosen = nullptr;
-    for (const runtime::libretro::CorePackage &package :
-         runtime::libretro::corePackages()) {
-      if (package.platform == kInstallerPlatforms[row]) {
-        chosen = &package;
-        break;
-      }
-    }
-    const std::string root = config::dataRoot();
-    if (chosen == nullptr || root.empty()) {
-      showToast(i18n::TextId::CoreInstallFailedBanner);
-      return;
-    }
-    auto *job = new CoreInstallJob{
-        *chosen, paths::toUtf8(paths::fromUtf8(root) / "cores"),
-        &coreInstallDone, &coreInstallOk, &coreInstallMessage};
-    coreInstallBusy = true;
-    coreInstallDone = false;
-    coreInstallRow = row;
-    coreInstallMessage.clear();
-    coreInstallThread = SDL_CreateThread(runCoreInstall, "core-install", job);
     refreshCoreRows();
   };
   // Opening the settings screen always re-reads the installed cores, so the
@@ -1275,7 +1213,7 @@ int Application::run(int argc, char **argv) {
   // missing core and shows the details of an installed one, so a stray press on
   // the page cannot cost a multi-megabyte download it already has.
   auto activateCoreRow = [&](int row) {
-    if (coreInstallBusy || row < 0 ||
+    if (coreManager.busy() || row < 0 ||
         row >= static_cast<int>(coreRows.size())) {
       return;
     }
@@ -2014,16 +1952,11 @@ int Application::run(int argc, char **argv) {
 
   while (running) {
     bool menuDirty = false;
-    if (coreInstallDone.exchange(false)) {
-      if (coreInstallThread != nullptr) {
-        SDL_WaitThread(coreInstallThread, nullptr);
-        coreInstallThread = nullptr;
-      }
-      coreInstallBusy = false;
-      if (!coreInstallOk)
-        std::fprintf(stderr, "core install: %s\n", coreInstallMessage.c_str());
-      showBanner(i18n::tr(coreInstallOk ? i18n::TextId::CoreInstalledBanner
-                                        : i18n::TextId::CoreInstallFailedBanner,
+    if (const auto outcome = coreManager.poll()) {
+      if (!outcome->ok)
+        std::fprintf(stderr, "core install: %s\n", outcome->message.c_str());
+      showBanner(i18n::tr(outcome->ok ? i18n::TextId::CoreInstalledBanner
+                                    : i18n::TextId::CoreInstallFailedBanner,
                           currentLanguage()),
                  3000);
       refreshCoreRows();
@@ -3394,10 +3327,7 @@ int Application::run(int argc, char **argv) {
     }
   }
 
-  if (coreInstallThread != nullptr) {
-    SDL_WaitThread(coreInstallThread, nullptr);
-    coreInstallThread = nullptr;
-  }
+  coreManager.finishInstall();
   if (activeRuntime) {
     recordCurrentSession();
     activeRuntime->stop();

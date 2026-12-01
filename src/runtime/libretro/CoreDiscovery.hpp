@@ -15,8 +15,16 @@ namespace launcher::runtime::libretro {
 [[nodiscard]] const char *coreLibrarySuffix() noexcept;
 // Library file names tried for a platform, most preferred first.
 [[nodiscard]] std::vector<std::string> coreCandidates(game::GamePlatform platform);
-// Full path of the preferred core on disk, empty when none is installed.
-[[nodiscard]] std::string findCore(game::GamePlatform platform);
+struct CoreLocation {
+  std::string path;
+  std::string libraryName;
+  bool archived = false;
+};
+
+// Inspect presence only: never unpacks or validates a library/archive.
+[[nodiscard]] CoreLocation inspectCore(game::GamePlatform platform);
+// Prepare a loadable path, unpacking archives as necessary.
+[[nodiscard]] std::string prepareCore(game::GamePlatform platform);
 // True when a libretro core, rather than a built-in runtime, serves the platform.
 [[nodiscard]] bool servedByCore(game::GamePlatform platform) noexcept;
 // Deletes the installed core for a platform together with the archive it came
