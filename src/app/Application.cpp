@@ -1388,6 +1388,10 @@ int Application::run(int argc, char **argv) {
     if (session.runtime())
       session.runtime()->resetCoreOptions();
   };
+  auto moveStateSlot = [&](int direction) {
+    stateSlot = (stateSlot + direction + ui::kStateSlotCount) %
+                ui::kStateSlotCount;
+  };
   auto executePauseAction = [&] {
     if (!session.runtime())
       return;
@@ -2130,8 +2134,8 @@ int Application::run(int argc, char **argv) {
       }
 
       if (screen == Screen::Pause && pauseCoreOptionsPanel) {
-        if (event.type == SDL_KEYDOWN && event.key.repeat == 0) {
-          const SDL_Keycode key = event.key.keysym.sym;
+        const SDL_Keycode key = ui::pausePanelKey(event);
+        if (key != SDLK_UNKNOWN) {
           if (key == SDLK_ESCAPE || key == SDLK_b)
             closePauseCoreOptionsPanel();
           else if (key == SDLK_UP)
@@ -2146,23 +2150,10 @@ int Application::run(int argc, char **argv) {
             resetPauseCoreOptions();
           else if (key == SDLK_RETURN || key == SDLK_SPACE)
             changePauseCoreOption(1);
-        } else if (event.type == SDL_CONTROLLERBUTTONDOWN) {
-          const Uint8 button = event.cbutton.button;
-          if (button == SDL_CONTROLLER_BUTTON_B ||
-              button == SDL_CONTROLLER_BUTTON_BACK)
-            closePauseCoreOptionsPanel();
-          else if (button == SDL_CONTROLLER_BUTTON_DPAD_UP)
-            movePauseCoreOption(-1);
-          else if (button == SDL_CONTROLLER_BUTTON_DPAD_DOWN)
-            movePauseCoreOption(1);
-          else if (button == SDL_CONTROLLER_BUTTON_DPAD_LEFT)
-            changePauseCoreOption(-1);
-          else if (button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT)
-            changePauseCoreOption(1);
-          else if (button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER)
-            resetPauseCoreOptions();
-          else if (button == SDL_CONTROLLER_BUTTON_A)
-            changePauseCoreOption(1);
+        } else if (event.type == SDL_CONTROLLERBUTTONDOWN &&
+                   event.cbutton.button ==
+                       SDL_CONTROLLER_BUTTON_LEFTSHOULDER) {
+          resetPauseCoreOptions();
         } else if (event.type == SDL_MOUSEBUTTONDOWN) {
           float x = 0.0f;
           float y = 0.0f;
@@ -2184,8 +2175,8 @@ int Application::run(int argc, char **argv) {
       }
 
       if (screen == Screen::Pause && pauseVideoPanel) {
-        if (event.type == SDL_KEYDOWN && event.key.repeat == 0) {
-          const SDL_Keycode key = event.key.keysym.sym;
+        const SDL_Keycode key = ui::pausePanelKey(event);
+        if (key != SDLK_UNKNOWN) {
           if (key == SDLK_ESCAPE || key == SDLK_b)
             closePauseVideoPanel();
           else if (key == SDLK_UP)
@@ -2198,22 +2189,6 @@ int Application::run(int argc, char **argv) {
           else if (key == SDLK_RIGHT)
             adjustPauseVideo(pauseVideoRow, 1);
           else if (key == SDLK_RETURN || key == SDLK_SPACE)
-            activatePauseVideoRow();
-        } else if (event.type == SDL_CONTROLLERBUTTONDOWN) {
-          const Uint8 button = event.cbutton.button;
-          if (button == SDL_CONTROLLER_BUTTON_B ||
-              button == SDL_CONTROLLER_BUTTON_BACK)
-            closePauseVideoPanel();
-          else if (button == SDL_CONTROLLER_BUTTON_DPAD_UP)
-            pauseVideoRow = (pauseVideoRow - 1 + ui::kPauseVideoRowCount) %
-                            ui::kPauseVideoRowCount;
-          else if (button == SDL_CONTROLLER_BUTTON_DPAD_DOWN)
-            pauseVideoRow = (pauseVideoRow + 1) % ui::kPauseVideoRowCount;
-          else if (button == SDL_CONTROLLER_BUTTON_DPAD_LEFT)
-            adjustPauseVideo(pauseVideoRow, -1);
-          else if (button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT)
-            adjustPauseVideo(pauseVideoRow, 1);
-          else if (button == SDL_CONTROLLER_BUTTON_A)
             activatePauseVideoRow();
         } else if (event.type == SDL_MOUSEBUTTONDOWN) {
           float x = 0.0f;
@@ -2242,10 +2217,9 @@ int Application::run(int argc, char **argv) {
           else if (key == SDLK_DOWN)
             pauseList.move(1);
           else if (key == SDLK_LEFT)
-            stateSlot =
-                (stateSlot - 1 + ui::kStateSlotCount) % ui::kStateSlotCount;
+            moveStateSlot(-1);
           else if (key == SDLK_RIGHT)
-            stateSlot = (stateSlot + 1) % ui::kStateSlotCount;
+            moveStateSlot(1);
           else if (key == SDLK_PERIOD) {
             if (session.runtime())
               session.runtime()->stepFrame();
@@ -2266,10 +2240,9 @@ int Application::run(int argc, char **argv) {
           else if (button == SDL_CONTROLLER_BUTTON_DPAD_DOWN)
             pauseList.move(1);
           else if (button == SDL_CONTROLLER_BUTTON_DPAD_LEFT)
-            stateSlot =
-                (stateSlot - 1 + ui::kStateSlotCount) % ui::kStateSlotCount;
+            moveStateSlot(-1);
           else if (button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT)
-            stateSlot = (stateSlot + 1) % ui::kStateSlotCount;
+            moveStateSlot(1);
           else if (button == SDL_CONTROLLER_BUTTON_A)
             executePauseAction();
         } else if (event.type == SDL_CONTROLLERAXISMOTION &&
@@ -2278,8 +2251,7 @@ int Application::run(int argc, char **argv) {
                                     ? -1
                                     : (event.caxis.value > 22000 ? 1 : 0);
           if (direction != 0 && event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
-            stateSlot = (stateSlot + direction + ui::kStateSlotCount) %
-                        ui::kStateSlotCount;
+            moveStateSlot(direction);
             lastAxisMove = SDL_GetTicks64();
           } else if (direction != 0 &&
                      event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {

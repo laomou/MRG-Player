@@ -40,6 +40,10 @@ void drawPauseMenu(SDL_Renderer *renderer, std::string_view gameTitle,
 int pauseActionAt(float x, float y);
 int pauseSlotAt(float x, float y);
 
+// Non-repeating keyboard presses pass through; common panel pad buttons become
+// equivalent keys. Other events return SDLK_UNKNOWN. Panel shortcuts stay local.
+[[nodiscard]] SDL_Keycode pausePanelKey(const SDL_Event &event);
+
 // The display panel replaces the slot picker and the action list while it is
 // open, so a game can be re-fitted to the screen without leaving it.
 inline constexpr int kPauseVideoRowCount = 4;
