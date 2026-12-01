@@ -219,6 +219,7 @@ add_library(mrg-platform STATIC
   src/game/GamePlatform.cpp
   src/input/BrickInput.cpp
   src/input/SettingsRepeat.cpp
+  src/input/MenuStickRepeat.cpp
   src/util/ImageFile.cpp
   src/util/Utf8Path.cpp
   src/util/ZipArchive.cpp
@@ -453,6 +454,13 @@ if(BUILD_TESTING)
   target_compile_options(brick-input-test PRIVATE ${MRG_WARNING_FLAGS})
   target_link_libraries(brick-input-test PRIVATE mrg-platform)
   add_test(NAME brick-input COMMAND brick-input-test)
+
+  add_executable(menu-stick-repeat-test tests/MenuStickRepeatTest.cpp)
+  target_include_directories(menu-stick-repeat-test PRIVATE src)
+  target_compile_features(menu-stick-repeat-test PRIVATE cxx_std_17)
+  target_compile_options(menu-stick-repeat-test PRIVATE ${MRG_WARNING_FLAGS})
+  target_link_libraries(menu-stick-repeat-test PRIVATE mrg-platform)
+  add_test(NAME menu-stick-repeat COMMAND menu-stick-repeat-test)
 
   # Cover names and box art URLs are pure string work, so they can be checked
   # without the network or a renderer.

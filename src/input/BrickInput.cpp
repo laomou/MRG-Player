@@ -86,33 +86,28 @@ BrickUiTranslation BrickInputAdapter::translateForUi(const SDL_Event &source) {
 
   result.consumed = true;
   int *previous = nullptr;
-  SDL_GameControllerButton negative = SDL_CONTROLLER_BUTTON_INVALID;
-  SDL_GameControllerButton positive = SDL_CONTROLLER_BUTTON_INVALID;
+  SDL_GameControllerAxis axis = SDL_CONTROLLER_AXIS_INVALID;
   if (source.jaxis.axis == 0) {
     previous = &horizontal_;
-    negative = SDL_CONTROLLER_BUTTON_DPAD_LEFT;
-    positive = SDL_CONTROLLER_BUTTON_DPAD_RIGHT;
+    axis = SDL_CONTROLLER_AXIS_LEFTX;
   } else if (source.jaxis.axis == 1) {
     previous = &vertical_;
-    negative = SDL_CONTROLLER_BUTTON_DPAD_UP;
-    positive = SDL_CONTROLLER_BUTTON_DPAD_DOWN;
+    axis = SDL_CONTROLLER_AXIS_LEFTY;
   } else {
     return result;
   }
 
+  // Keep a stick as an axis all the way into the menu. Settings repeat axis
+  // input while it is held and stop when it returns to zero; d-pad buttons stay
+  // one-shot button events and therefore never inherit stick repeat behavior.
   const int direction = axisDirection(source.jaxis.value, *previous);
-  if (direction == *previous)
-    return result;
   *previous = direction;
-  if (direction == 0)
-    return result;
-
   result.hasEvent = true;
-  result.event.type = SDL_CONTROLLERBUTTONDOWN;
-  result.event.cbutton.timestamp = source.jaxis.timestamp;
-  result.event.cbutton.which = source.jaxis.which;
-  result.event.cbutton.button = static_cast<Uint8>(direction < 0 ? negative : positive);
-  result.event.cbutton.state = SDL_PRESSED;
+  result.event.type = SDL_CONTROLLERAXISMOTION;
+  result.event.caxis.timestamp = source.jaxis.timestamp;
+  result.event.caxis.which = source.jaxis.which;
+  result.event.caxis.axis = static_cast<Uint8>(axis);
+  result.event.caxis.value = static_cast<Sint16>(direction * 32767);
   return result;
 }
 

@@ -64,14 +64,39 @@ int main() {
   source.jaxis.value = 25000;
   translated = adapter.translateForUi(source);
   assert(translated.hasEvent);
-  assert(translated.event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
-  assert(!adapter.translateForUi(source).hasEvent);
+  assert(translated.event.type == SDL_CONTROLLERAXISMOTION);
+  assert(translated.event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX);
+  assert(translated.event.caxis.value > 22000);
+  // Held sticks remain axis events, rather than becoming repeatable d-pad
+  // buttons. Menu screens can therefore repeat sticks without repeating hats.
+  translated = adapter.translateForUi(source);
+  assert(translated.hasEvent);
+  assert(translated.event.type == SDL_CONTROLLERAXISMOTION);
   source.jaxis.value = 0;
-  assert(!adapter.translateForUi(source).hasEvent);
+  translated = adapter.translateForUi(source);
+  assert(translated.hasEvent);
+  assert(translated.event.type == SDL_CONTROLLERAXISMOTION);
+  assert(translated.event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX);
+  assert(translated.event.caxis.value == 0);
   source.jaxis.value = -25000;
   translated = adapter.translateForUi(source);
   assert(translated.hasEvent);
-  assert(translated.event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_LEFT);
+  assert(translated.event.caxis.value < -22000);
+
+  adapter.reset();
+  source.jaxis.axis = 1;
+  source.jaxis.value = 25000;
+  translated = adapter.translateForUi(source);
+  assert(translated.hasEvent);
+  assert(translated.event.type == SDL_CONTROLLERAXISMOTION);
+  assert(translated.event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY);
+  assert(translated.event.caxis.value > 22000);
+  source.jaxis.value = 0;
+  translated = adapter.translateForUi(source);
+  assert(translated.hasEvent);
+  assert(translated.event.type == SDL_CONTROLLERAXISMOTION);
+  assert(translated.event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY);
+  assert(translated.event.caxis.value == 0);
 
   std::cout << "Brick raw button and UI translations passed\n";
   return 0;
