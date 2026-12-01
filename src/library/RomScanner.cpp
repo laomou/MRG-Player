@@ -116,8 +116,10 @@ RomScanSummary importGames(const std::vector<std::string> &directories, GameLibr
       ++summary.alreadyPresent;
       continue;
     }
-    switch (library.importGame(candidate)) {
+    const auto result = library.importGame(candidate);
+    switch (result.status) {
     case ImportStatus::Imported:
+      summary.lastImported = result.key;
       ++summary.imported;
       break;
     case ImportStatus::AlreadyPresent:

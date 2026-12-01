@@ -230,22 +230,21 @@ bool GameLibrary::initialize() {
   return refresh();
 }
 
-ImportStatus GameLibrary::importGame(const std::string &sourcePath) {
+ImportResult GameLibrary::importGame(const std::string &sourcePath) {
   error_.clear();
-  lastImportedIndex_ = -1;
   if (directory_.empty() && !initialize())
-    return ImportStatus::Failed;
+    return {ImportStatus::Failed, std::nullopt, error_};
 
   const fs::path source = paths::fromUtf8(sourcePath);
   const game::GamePlatform platform = game::detectPlatform(sourcePath);
   if (platform == game::GamePlatform::Unknown) {
     error_ = "No installed runtime supports this game format";
-    return ImportStatus::Failed;
+    return {ImportStatus::Failed, std::nullopt, error_};
   }
 
   std::string id;
   if (!hashGameFile(source, platform, id, error_))
-    return ImportStatus::Failed;
+    return {ImportStatus::Failed, std::nullopt, error_};
 
   // The library keeps the file where the player put it and remembers the path;
   // nothing is copied, so re-importing the same bytes only has to re-point an
@@ -254,8 +253,7 @@ ImportStatus GameLibrary::importGame(const std::string &sourcePath) {
   Metadata &metadata = metadata_[metadataKey(id, platform)];
   const bool known = !metadata.path.empty();
   if (known && metadata.path == path) {
-    lastImportedIndex_ = indexOfPath(path);
-    return ImportStatus::AlreadyPresent;
+    return {ImportStatus::AlreadyPresent, game::GameKey{platform, id}, {}};
   }
   if (known) {
     std::error_code ec;
@@ -266,8 +264,7 @@ ImportStatus GameLibrary::importGame(const std::string &sourcePath) {
                         paths::fromUtf8(directory_));
     if (present && !copyInLibrary) {
       // The same bytes already live somewhere else; the first path wins.
-      lastImportedIndex_ = indexOfPath(metadata.path);
-      return ImportStatus::AlreadyPresent;
+      return {ImportStatus::AlreadyPresent, game::GameKey{platform, id}, {}};
     }
     const std::string previous = metadata.path;
     metadata.path = path;
@@ -287,15 +284,15 @@ ImportStatus GameLibrary::importGame(const std::string &sourcePath) {
     metadata.validatedMtime = importedMtime;
   }
   if (!saveMetadata() || !refresh())
-    return ImportStatus::Failed;
-  lastImportedIndex_ = indexOfPath(path);
-  return known ? ImportStatus::AlreadyPresent : ImportStatus::Imported;
+    return {ImportStatus::Failed, std::nullopt, error_};
+  return {known ? ImportStatus::AlreadyPresent : ImportStatus::Imported,
+          game::GameKey{platform, id}, {}};
 }
 
-bool GameLibrary::removeGame(std::size_t index) {
+bool GameLibrary::removeGame(const game::GameKey &key) {
   error_.clear();
-  lastImportedIndex_ = -1;
-  if (index >= entries_.size()) {
+  const int index = indexOf(key);
+  if (index < 0) {
     error_ = "Selected game is not in the managed library";
     return false;
   }
@@ -318,9 +315,10 @@ bool GameLibrary::removeGame(std::size_t index) {
   return saveMetadata() && refresh();
 }
 
-bool GameLibrary::setFavorite(std::size_t index, bool favorite) {
+bool GameLibrary::setFavorite(const game::GameKey &key, bool favorite) {
   error_.clear();
-  if (index >= entries_.size()) {
+  const int index = indexOf(key);
+  if (index < 0) {
     error_ = "Selected game is not in the managed library";
     return false;
   }
@@ -329,9 +327,10 @@ bool GameLibrary::setFavorite(std::size_t index, bool favorite) {
   return saveMetadata() && refresh();
 }
 
-bool GameLibrary::setCustomTitle(std::size_t index, std::string title) {
+bool GameLibrary::setCustomTitle(const game::GameKey &key, std::string title) {
   error_.clear();
-  if (index >= entries_.size()) {
+  const int index = indexOf(key);
+  if (index < 0) {
     error_ = "Selected game is not in the managed library";
     return false;
   }
@@ -345,12 +344,11 @@ bool GameLibrary::setCustomTitle(std::size_t index, std::string title) {
   return saveMetadata() && refresh();
 }
 
-bool GameLibrary::recordPlaySession(const std::string &id,
-                                    game::GamePlatform platform,
+bool GameLibrary::recordPlaySession(const game::GameKey &key,
                                     std::uint64_t seconds,
                                     std::int64_t lastPlayed) {
   error_.clear();
-  Metadata &metadata = metadata_[metadataKey(id, platform)];
+  Metadata &metadata = metadata_[metadataKey(key.id, key.platform)];
   metadata.playSeconds =
       seconds > std::numeric_limits<std::uint64_t>::max() - metadata.playSeconds
           ? std::numeric_limits<std::uint64_t>::max()
@@ -359,30 +357,27 @@ bool GameLibrary::recordPlaySession(const std::string &id,
   return saveMetadata() && refresh();
 }
 
-bool GameLibrary::videoOverride(const std::string &id,
-                                game::GamePlatform platform,
+bool GameLibrary::videoOverride(const game::GameKey &key,
                                 runtime::VideoOptions &options) const noexcept {
-  const auto found = metadata_.find(metadataKey(id, platform));
+  const auto found = metadata_.find(metadataKey(key.id, key.platform));
   if (found == metadata_.end() || !found->second.hasVideoOverride)
     return false;
   options = found->second.video;
   return true;
 }
 
-bool GameLibrary::setVideoOverride(const std::string &id,
-                                   game::GamePlatform platform,
+bool GameLibrary::setVideoOverride(const game::GameKey &key,
                                    const runtime::VideoOptions &options) {
   error_.clear();
-  Metadata &metadata = metadata_[metadataKey(id, platform)];
+  Metadata &metadata = metadata_[metadataKey(key.id, key.platform)];
   metadata.hasVideoOverride = true;
   metadata.video = options;
   return saveMetadata();
 }
 
-bool GameLibrary::clearVideoOverride(const std::string &id,
-                                     game::GamePlatform platform) {
+bool GameLibrary::clearVideoOverride(const game::GameKey &key) {
   error_.clear();
-  const auto found = metadata_.find(metadataKey(id, platform));
+  const auto found = metadata_.find(metadataKey(key.id, key.platform));
   if (found == metadata_.end() || !found->second.hasVideoOverride)
     return true;
   found->second.hasVideoOverride = false;
@@ -399,9 +394,6 @@ const std::string &GameLibrary::directory() const noexcept {
   return directory_;
 }
 std::string_view GameLibrary::error() const noexcept { return error_; }
-int GameLibrary::lastImportedIndex() const noexcept {
-  return lastImportedIndex_;
-}
 
 bool GameLibrary::knowsUnchangedFile(const std::string &path) const {
   std::uint64_t size = 0;
@@ -426,11 +418,10 @@ int GameLibrary::indexOfPath(const std::string &path) const noexcept {
              : static_cast<int>(std::distance(entries_.begin(), found));
 }
 
-int GameLibrary::indexOfId(const std::string &id,
-                           game::GamePlatform platform) const noexcept {
+int GameLibrary::indexOf(const game::GameKey &key) const noexcept {
   const auto found = std::find_if(
       entries_.begin(), entries_.end(), [&](const GameEntry &entry) {
-        return entry.id == id && entry.platform == platform;
+        return entry.id == key.id && entry.platform == key.platform;
       });
   return found == entries_.end()
              ? -1

@@ -196,7 +196,9 @@ int main() {
   ok &= check(library.entries().empty(), "new library starts empty");
   ok &= check(library.slotCount() == 10, "empty library retains ten slots");
 
-  ok &= check(library.importGame(first.string()) == ImportStatus::Imported,
+  const auto firstImport = library.importGame(first.string());
+  ok &= check(firstImport.status ==
+                  ImportStatus::Imported,
               "import valid ROM");
   ok &= check(library.entries().size() == 1, "one imported entry is visible");
   ok &= check(library.entries()[0].title == "My Game",
@@ -208,20 +210,25 @@ int main() {
               "the entry points at the ROM the player added");
   ok &= check(readBytes(first) == firstBytes, "the source ROM is left alone");
   ok &= check(!fs::exists(managedNes), "no per-platform copy is created");
-  ok &= check(library.lastImportedIndex() == 0,
+  ok &= check(firstImport.key && library.indexOf(*firstImport.key) == 0,
               "newly imported entry is selected");
 
-  ok &=
-      check(library.importGame(first.string()) == ImportStatus::AlreadyPresent,
-            "duplicate content is detected");
+  const auto duplicateImport = library.importGame(first.string());
+  ok &= check(duplicateImport.status == ImportStatus::AlreadyPresent &&
+                  duplicateImport.key == firstImport.key &&
+                  duplicateImport.error.empty(),
+              "duplicate content returns the same stable identity");
   ok &= check(library.entries().size() == 1,
               "duplicate import does not create another copy");
-  ok &= check(library.importGame(invalid.string()) == ImportStatus::Failed,
+  const auto failedImport = library.importGame(invalid.string());
+  ok &= check(failedImport.status ==
+                  ImportStatus::Failed,
               "invalid iNES file is rejected");
-  ok &= check(library.error() == "ROM is smaller than the iNES header",
+  ok &= check(failedImport.error == "ROM is smaller than the iNES header",
               "invalid iNES error is precise");
   ok &=
-      check(library.importGame(wrongExtension.string()) == ImportStatus::Failed,
+      check(library.importGame(wrongExtension.string()).status ==
+                  ImportStatus::Failed,
             "wrong extension is rejected");
   ok &=
       check(library.error() == "No installed runtime supports this game format",
@@ -237,7 +244,8 @@ int main() {
                   launcher::paths::toUtf8(fs::absolute(first)),
               "rescan restores the indexed entry");
 
-  ok &= check(rescanned.importGame(second.string()) == ImportStatus::Imported,
+  ok &= check(rescanned.importGame(second.string()).status ==
+                  ImportStatus::Imported,
               "uppercase .NES extension is accepted");
   ok &= check(rescanned.entries().size() == 2, "second unique ROM is imported");
   ok &= check(rescanned.entries()[0].title == "alpha" &&
@@ -246,28 +254,23 @@ int main() {
   ok &= check(rescanned.slotCount() == 10,
               "small populated library retains ten carousel slots");
 
-  const std::string firstId = library.entries()[0].id;
-  const int metadataIndex =
-      rescanned.indexOfId(firstId, launcher::game::GamePlatform::Nes);
+  const auto firstKey = library.entries()[0].key();
+  const std::string firstId = firstKey.id;
+  const int metadataIndex = rescanned.indexOf(firstKey);
   ok &= check(metadataIndex >= 0, "find game by stable platform identity");
   ok &= check(metadataIndex >= 0 &&
-                  rescanned.setCustomTitle(
-                      static_cast<std::size_t>(metadataIndex), "Custom % Name"),
+                  rescanned.setCustomTitle(firstKey, "Custom % Name"),
               "persist custom game title");
-  const int titledIndex =
-      rescanned.indexOfId(firstId, launcher::game::GamePlatform::Nes);
+  const int titledIndex = rescanned.indexOf(firstKey);
   ok &= check(
       titledIndex >= 0 &&
-          rescanned.setFavorite(static_cast<std::size_t>(titledIndex), true),
+          rescanned.setFavorite(firstKey, true),
       "persist favorite game status");
-  ok &= check(rescanned.recordPlaySession(
-                  firstId, launcher::game::GamePlatform::Nes, 42, 100),
+  ok &= check(rescanned.recordPlaySession(firstKey, 42, 100),
               "record first play session");
-  ok &= check(rescanned.recordPlaySession(
-                  firstId, launcher::game::GamePlatform::Nes, 8, 90),
+  ok &= check(rescanned.recordPlaySession(firstKey, 8, 90),
               "accumulate play time without regressing last-played timestamp");
-  const int updatedIndex =
-      rescanned.indexOfId(firstId, launcher::game::GamePlatform::Nes);
+  const int updatedIndex = rescanned.indexOf(firstKey);
   ok &= check(updatedIndex == 0, "favorite game sorts before regular games");
   ok &= check(updatedIndex >= 0 && rescanned.entries()[updatedIndex].favorite,
               "favorite flag is visible in library entry");
@@ -280,8 +283,7 @@ int main() {
               "play metadata accumulates and keeps latest timestamp");
   GameLibrary metadataReload(managed.string());
   ok &= check(metadataReload.initialize(), "reload library metadata from disk");
-  const int reloadedIndex =
-      metadataReload.indexOfId(firstId, launcher::game::GamePlatform::Nes);
+  const int reloadedIndex = metadataReload.indexOf(firstKey);
   ok &= check(
       reloadedIndex >= 0 && metadataReload.entries()[reloadedIndex].favorite &&
           metadataReload.entries()[reloadedIndex].title == "Custom % Name" &&
@@ -326,21 +328,21 @@ int main() {
       rescanned.indexOfPath(launcher::paths::toUtf8(fs::absolute(first)));
   ok &= check(firstIndex >= 0, "find imported ROM before removal");
   ok &= check(firstIndex >= 0 &&
-                  rescanned.removeGame(static_cast<std::size_t>(firstIndex)),
+                  rescanned.removeGame(firstKey),
               "forget the selected game");
   ok &= check(fs::exists(first), "forgetting a game keeps the ROM on the card");
   ok &= check(fs::exists(savePath), "forgetting a game keeps its save data");
   ok &= check(rescanned.entries().size() == 1,
               "library refreshes after the game is forgotten");
-  ok &= check(!rescanned.removeGame(99), "invalid removal index is rejected");
+  ok &= check(!rescanned.removeGame({}), "unknown removal key is rejected");
   ok &=
       check(rescanned.error() == "Selected game is not in the managed library",
             "invalid removal error is precise");
 
-  ok &= check(rescanned.importGame(first.string()) == ImportStatus::Imported,
+  ok &= check(rescanned.importGame(first.string()).status ==
+                  ImportStatus::Imported,
               "adding the same ROM again lists it again");
-  const int restoredMetadataIndex =
-      rescanned.indexOfId(firstId, launcher::game::GamePlatform::Nes);
+  const int restoredMetadataIndex = rescanned.indexOf(firstKey);
   ok &= check(restoredMetadataIndex >= 0 &&
                   rescanned.entries()[restoredMetadataIndex].favorite &&
                   rescanned.entries()[restoredMetadataIndex].title ==
@@ -354,37 +356,45 @@ int main() {
   overrideVideo.aspect = launcher::runtime::AspectMode::Pixels8x7;
   overrideVideo.integerScale = true;
   overrideVideo.overscan = 8;
-  ok &= check(rescanned.setVideoOverride(firstId,
-                                         launcher::game::GamePlatform::Nes,
+  ok &= check(rescanned.setVideoOverride(firstKey,
                                          overrideVideo),
               "persist per-game display override");
   launcher::runtime::VideoOptions overrideReadBack;
-  ok &= check(rescanned.videoOverride(firstId,
-                                      launcher::game::GamePlatform::Nes,
+  ok &= check(rescanned.videoOverride(firstKey,
                                       overrideReadBack) &&
                   overrideReadBack.aspect ==
                       launcher::runtime::AspectMode::Pixels8x7 &&
                   overrideReadBack.integerScale &&
                   overrideReadBack.overscan == 8,
               "display override reads back");
-  ok &= check(!rescanned.videoOverride("missing-id",
-                                      launcher::game::GamePlatform::Nes,
-                                      overrideReadBack),
+  ok &= check(!rescanned.videoOverride(
+                  {launcher::game::GamePlatform::Nes, "missing-id"},
+                  overrideReadBack),
               "games without an override report none");
   GameLibrary overrideReload(managed.string());
   ok &= check(overrideReload.initialize() &&
                   overrideReload.videoOverride(
-                      firstId, launcher::game::GamePlatform::Nes,
+                      firstKey,
                       overrideReadBack) &&
                   overrideReadBack.overscan == 8,
               "display override survives restart");
-  ok &= check(rescanned.clearVideoOverride(firstId,
-                                           launcher::game::GamePlatform::Nes),
+  ok &= check(rescanned.clearVideoOverride(firstKey),
               "clear per-game display override");
-  ok &= check(!rescanned.videoOverride(firstId,
-                                      launcher::game::GamePlatform::Nes,
+  ok &= check(!rescanned.videoOverride(firstKey,
                                       overrideReadBack),
               "cleared override is gone");
+
+  const launcher::game::GameKey otherPlatform{
+      launcher::game::GamePlatform::GameBoy, firstKey.id};
+  ok &= check(firstKey != otherPlatform &&
+                  rescanned.indexOf(otherPlatform) == -1,
+              "equal content ids on different platforms remain distinct");
+  ok &= check(!rescanned.setFavorite(otherPlatform, true) &&
+                  !rescanned.setCustomTitle(otherPlatform, "Wrong game"),
+              "unknown keys cannot mutate a different platform's entry");
+  ok &= check(firstImport.key && *firstImport.key == firstKey &&
+                  !failedImport.key && !failedImport.error.empty(),
+              "import values survive subsequent imports and library mutations");
 
   // The header is a name, not a migration contract: a six-column file from an
   // older build is not translated, it is ignored.
@@ -474,7 +484,7 @@ int main() {
     ok &= check(unicodeLibrary.initialize(),
                 "initialize the library for non-ASCII names");
     ok &= check(unicodeLibrary.importGame(
-                    launcher::paths::toUtf8(unicodeRom)) ==
+                    launcher::paths::toUtf8(unicodeRom)).status ==
                     ImportStatus::Imported,
                 "import a ROM whose name is not ASCII");
     const auto unicodeEntry = std::find_if(
@@ -524,7 +534,8 @@ int main() {
                 "a zip hashes the ROM inside, not the archive");
     GameLibrary zipped((root / "zipped-managed").string());
     ok &= check(zipped.initialize(), "initialize the zip library");
-    ok &= check(zipped.importGame(zipSource.string()) == ImportStatus::Imported,
+    ok &= check(zipped.importGame(zipSource.string()).status ==
+                  ImportStatus::Imported,
                 "import a zipped NES game");
     ok &= check(zipped.entries().size() == 1 &&
                     zipped.entries()[0].title == "Packed" &&
@@ -538,7 +549,7 @@ int main() {
     GameLibrary zippedReload((root / "zipped-managed").string());
     ok &= check(zippedReload.initialize() && zippedReload.entries().size() == 1,
                 "the zip entry survives a restart");
-    ok &= check(zippedReload.importGame(zipSource.string()) ==
+    ok &= check(zippedReload.importGame(zipSource.string()).status ==
                     ImportStatus::AlreadyPresent,
                 "a repeated zip import is already present");
   }
@@ -550,7 +561,7 @@ int main() {
                 "write a zip holding the wrong system");
     GameLibrary wrongLibrary((root / "wrong-zip-managed").string());
     ok &= check(wrongLibrary.initialize(), "initialize the wrong-zip library");
-    ok &= check(wrongLibrary.importGame(wrongZip.string()) ==
+    ok &= check(wrongLibrary.importGame(wrongZip.string()).status ==
                     ImportStatus::Failed,
                 "a NES folder rejects a zip that holds a GBA ROM");
     ok &= check(wrongLibrary.error().find("does not contain") !=
@@ -606,12 +617,15 @@ int main() {
     ok &= check(firstScan.found == 2 && firstScan.imported == 2 &&
                     firstScan.alreadyPresent == 0 && firstScan.failed == 0,
                 "the card scan imports every game it finds");
+    ok &= check(firstScan.lastImported &&
+                    cardLibrary.indexOf(*firstScan.lastImported) >= 0,
+                "scan returns a resolvable identity, not a transient slot");
     ok &= check(cardLibrary.entries().size() == 2,
                 "the scanned games are in the library");
     const launcher::library::RomScanSummary secondScan =
         launcher::library::importGames(cardDirectories, cardLibrary);
     ok &= check(secondScan.found == 2 && secondScan.imported == 0 &&
-                    secondScan.alreadyPresent == 2,
+                    secondScan.alreadyPresent == 2 && !secondScan.lastImported,
                 "a repeated scan reports the games as already present");
   }
   setEnvironment("MRG_ROM_DIRS", std::string());

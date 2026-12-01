@@ -634,9 +634,8 @@ int Application::run(int argc, char **argv) {
       SDL_FreeSurface(surface);
     }
   };
-  std::string activeGameId;
+  game::GameKey activeGame;
   std::string activeGameTitle;
-  game::GamePlatform activeGamePlatform = game::GamePlatform::Unknown;
   auto globalVideoOptions = [&] {
     runtime::VideoOptions video;
     video.aspect = static_cast<runtime::AspectMode>(
@@ -649,8 +648,8 @@ int Application::run(int argc, char **argv) {
   // A per-game override wins; games without one follow the global settings.
   auto gameVideoOptions = [&]() {
     runtime::VideoOptions video = globalVideoOptions();
-    if (!activeGameId.empty())
-      (void)gameLibrary.videoOverride(activeGameId, activeGamePlatform, video);
+    if (!activeGame.id.empty())
+      (void)gameLibrary.videoOverride(activeGame, video);
     return video;
   };
   auto refreshActiveVideo = [&] { activeVideo = gameVideoOptions(); };
@@ -838,7 +837,7 @@ int Application::run(int argc, char **argv) {
     if (brickJoystick != nullptr && device == ui::ControlHelpDevice::Controller)
       device = ui::ControlHelpDevice::Brick;
 #endif
-    return ui::gameControlHelp(activeGamePlatform, settings.input, device,
+    return ui::gameControlHelp(activeGame.platform, settings.input, device,
                                resolvedControllerStyle(), currentLanguage());
   };
   auto showToast = [&](i18n::TextId id, Uint64 duration = 2800) {
@@ -899,22 +898,20 @@ int Application::run(int argc, char **argv) {
   };
   auto recordCurrentSession = [&] {
     pauseSessionClock();
-    if (!activeGameId.empty()) {
+    if (!activeGame.id.empty()) {
       const std::uint64_t seconds = sessionAccumulatedMs / 1000;
       if (!gameLibrary.recordPlaySession(
-              activeGameId, activeGamePlatform, seconds,
+              activeGame, seconds,
               static_cast<std::int64_t>(std::time(nullptr)))) {
         std::fprintf(stderr, "Metadata update failed: %s\n",
                      std::string(gameLibrary.error()).c_str());
       }
-      const int refreshed =
-          gameLibrary.indexOfId(activeGameId, activeGamePlatform);
+      const int refreshed = gameLibrary.indexOf(activeGame);
       if (refreshed >= 0)
         selectedGame = refreshed;
     }
-    activeGameId.clear();
+    activeGame = {};
     activeGameTitle.clear();
-    activeGamePlatform = game::GamePlatform::Unknown;
     sessionAccumulatedMs = 0;
   };
   auto startGame = [&](const library::GameEntry &gameEntry) {
@@ -945,9 +942,8 @@ int Application::run(int argc, char **argv) {
       return false;
     }
     activeRuntime = std::move(nextRuntime);
-    activeGameId = gameEntry.id;
+    activeGame = gameEntry.key();
     activeGameTitle = gameEntry.title;
-    activeGamePlatform = gameEntry.platform;
     refreshActiveVideo();
     syncVideoOptions();
     syncAudioOptions();
@@ -1008,19 +1004,20 @@ int Application::run(int argc, char **argv) {
     moreCursor = next;
   };
   auto importGame = [&](const std::string &path, bool startAfterImport) {
-    const library::ImportStatus status = gameLibrary.importGame(path);
-    if (status == library::ImportStatus::Failed) {
+    const auto result = gameLibrary.importGame(path);
+    if (result.status == library::ImportStatus::Failed) {
       std::fprintf(stderr, "Game import failed: %s\n",
-                   std::string(gameLibrary.error()).c_str());
+                   result.error.c_str());
       showToast(i18n::TextId::ImportFailed);
       return false;
     }
-    if (gameLibrary.lastImportedIndex() >= 0)
-      selectedGame = gameLibrary.lastImportedIndex();
-    showToast(status == library::ImportStatus::Imported
+    const int importedIndex = result.key ? gameLibrary.indexOf(*result.key) : -1;
+    if (importedIndex >= 0)
+      selectedGame = importedIndex;
+    showToast(result.status == library::ImportStatus::Imported
                   ? i18n::TextId::ImportSuccess
                   : i18n::TextId::AlreadyImported);
-    if (startAfterImport && selectedGame >= 0 &&
+    if (startAfterImport && importedIndex >= 0 &&
         selectedGame < static_cast<int>(gameLibrary.entries().size()))
       return startGame(
           gameLibrary.entries()[static_cast<std::size_t>(selectedGame)]);
@@ -1038,8 +1035,11 @@ int Application::run(int argc, char **argv) {
     const library::RomScanSummary scanned =
         library::importGames(directories, gameLibrary);
     if (scanned.imported > 0) {
-      if (gameLibrary.lastImportedIndex() >= 0)
-        selectedGame = gameLibrary.lastImportedIndex();
+      if (scanned.lastImported) {
+        const int index = gameLibrary.indexOf(*scanned.lastImported);
+        if (index >= 0)
+          selectedGame = index;
+      }
       showToast(i18n::TextId::RomFolderImported, 3000);
     } else if (scanned.failed > 0 && scanned.failed == scanned.found) {
       showToast(i18n::TextId::ImportFailed);
@@ -1065,11 +1065,11 @@ int Application::run(int argc, char **argv) {
   };
   // Rebuild the wall's recent order and keep the cursor on one game: the
   // order changes when a game is played, favourited or removed.
-  auto keepMoreCursor = [&](const std::string &id) {
+  auto keepMoreCursor = [&](const game::GameKey &key) {
     moreOrder = ui::recentOrder(gameLibrary);
     moreCursor = 0;
     for (std::size_t i = 0; i < moreOrder.size(); ++i) {
-      if (gameLibrary.entries()[moreOrder[i]].id == id) {
+      if (gameLibrary.entries()[moreOrder[i]].key() == key) {
         moreCursor = static_cast<int>(i);
         break;
       }
@@ -1079,7 +1079,7 @@ int Application::run(int argc, char **argv) {
     moreCursor = std::max(0, moreCursor);
   };
   auto leaveGame = [&] {
-    const std::string finishedId = activeGameId;
+    const game::GameKey finishedKey = activeGame;
     recordCurrentSession();
     rewindHeld = false;
     if (activeRuntime) {
@@ -1096,7 +1096,7 @@ int Application::run(int argc, char **argv) {
       return;
     }
     if (gameOrigin == Screen::More) {
-      keepMoreCursor(finishedId);
+      keepMoreCursor(finishedKey);
       screen = Screen::More;
     } else {
       screen = Screen::Home;
@@ -1425,8 +1425,8 @@ int Application::run(int argc, char **argv) {
     pauseVideo.overscan = activeVideo.overscan;
     runtime::VideoOptions probe;
     pauseVideo.overrideEnabled =
-        !activeGameId.empty() &&
-        gameLibrary.videoOverride(activeGameId, activeGamePlatform, probe);
+        !activeGame.id.empty() &&
+        gameLibrary.videoOverride(activeGame, probe);
   };
   // Edits preview on the running picture; leaving the panel without an
   // override restores whatever the game used before.
@@ -1438,10 +1438,9 @@ int Application::run(int argc, char **argv) {
     }
   };
   auto commitPauseVideo = [&] {
-    if (activeGameId.empty() || !pauseVideo.overrideEnabled)
+    if (activeGame.id.empty() || !pauseVideo.overrideEnabled)
       return;
-    if (!gameLibrary.setVideoOverride(activeGameId, activeGamePlatform,
-                                      pauseVideoOptions())) {
+    if (!gameLibrary.setVideoOverride(activeGame, pauseVideoOptions())) {
       std::fprintf(stderr, "Display override failed: %s\n",
                    std::string(gameLibrary.error()).c_str());
     }
@@ -1449,8 +1448,8 @@ int Application::run(int argc, char **argv) {
   auto togglePauseVideoOverride = [&] {
     if (pauseVideo.overrideEnabled) {
       pauseVideo.overrideEnabled = false;
-      if (!activeGameId.empty())
-        (void)gameLibrary.clearVideoOverride(activeGameId, activeGamePlatform);
+      if (!activeGame.id.empty())
+        (void)gameLibrary.clearVideoOverride(activeGame);
       activeVideo = globalVideoOptions();
       pauseVideo.aspect = static_cast<int>(activeVideo.aspect);
       pauseVideo.integerScale = activeVideo.integerScale;
@@ -1627,14 +1626,14 @@ int Application::run(int argc, char **argv) {
       screen = Screen::Home;
       return;
     }
-    std::string keepId;
+    game::GameKey keepKey;
     if (!moreOrder.empty() && moreCursor >= 0 &&
         moreCursor < static_cast<int>(moreOrder.size())) {
-      keepId = gameLibrary
+      keepKey = gameLibrary
                    .entries()[moreOrder[static_cast<std::size_t>(moreCursor)]]
-                   .id;
+                   .key();
     }
-    keepMoreCursor(keepId);
+    keepMoreCursor(keepKey);
     screen = Screen::More;
   };
   // The wall's options button opens the same drawer the shelf has, and the
@@ -1697,13 +1696,12 @@ int Application::run(int argc, char **argv) {
         break;
       const library::GameEntry entry =
           gameLibrary.entries()[static_cast<std::size_t>(selectedGame)];
-      if (!gameLibrary.setFavorite(static_cast<std::size_t>(selectedGame),
-                                   !entry.favorite)) {
+      if (!gameLibrary.setFavorite(entry.key(), !entry.favorite)) {
         std::fprintf(stderr, "Favorite update failed: %s\n",
                      std::string(gameLibrary.error()).c_str());
         break;
       }
-      selectedGame = gameLibrary.indexOfId(entry.id, entry.platform);
+      selectedGame = gameLibrary.indexOf(entry.key());
       if (selectedGame < 0) {
         leaveManagement();
         break;
@@ -1731,7 +1729,9 @@ int Application::run(int argc, char **argv) {
     }
     if (managementDialog == ui::ManagementDialog::ConfirmRemoveRom) {
       const int removedIndex = selectedGame;
-      if (gameLibrary.removeGame(static_cast<std::size_t>(selectedGame))) {
+      const auto key =
+          gameLibrary.entries()[static_cast<std::size_t>(selectedGame)].key();
+      if (gameLibrary.removeGame(key)) {
         const int remaining = static_cast<int>(gameLibrary.entries().size());
         selectedGame =
             remaining > 0 ? std::clamp(removedIndex, 0, remaining - 1) : 0;
