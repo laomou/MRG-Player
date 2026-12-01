@@ -39,7 +39,9 @@
 #include "util/Updater.hpp"
 #include "util/Utf8Path.hpp"
 #include "ui/CoverCache.hpp"
+#include "ui/Dialog.hpp"
 #include "ui/GameManagementScreen.hpp"
+#include "ui/SettingsPage.hpp"
 #include "ui/HomeScreen.hpp"
 #include "ui/PauseMenuScreen.hpp"
 #include "ui/GameControls.hpp"
@@ -506,7 +508,7 @@ int Application::run(int argc, char **argv) {
   bool moreRowSettled = false;
   // Which half of the settings screen the direction keys drive: the category
   // rail or the page next to it. Entering the screen always starts on the rail.
-  bool settingsRailFocus = true;
+  ui::SettingsPage settingsPage;
   // The focus ring fades in when the keys land on a different control; the key
   // below changes whenever that happens, so holding a direction does not
   // restart the fade and changing a value never replays it.
@@ -519,12 +521,7 @@ int Application::run(int argc, char **argv) {
   // is worth clamping is falling past the tile when the library shrank.
   const int shelfCount = ui::homeSlotCount(gameLibrary);
   selectedGame = std::clamp(selectedGame, 0, shelfCount - 1);
-  int settingCategory = 0;
-  int settingRow = 0;
-  // The core page's refresh button is reached by pressing up from the first
-  // row; while it holds the keys the rows draw no focus ring.
-  bool coreRefreshFocused = false;
-  enum class SettingsNav { Up, Down, Left, Right, Confirm, Cancel };
+  using SettingsNav = ui::SettingsNav;
   input::SettingsRepeat settingsRepeat;
   bool rewindHeld = false;
 #if defined(MRG_ENABLE_SMOKE_TESTS)
@@ -553,12 +550,12 @@ int Application::run(int argc, char **argv) {
   // Closing the launcher asks first, the way a console does; 0 keeps the
   // cancel button focused so a stray key never ends the session.
   bool quitConfirm = false;
-  int quitChoice = 0;
-  int managementAction = 0;
-  int confirmationChoice = 0;
+  ui::ConfirmDialog quitDialog;
+  ui::ActionList managementList;
+  ui::ConfirmDialog managementConfirm;
   ui::ManagementDialog managementDialog = ui::ManagementDialog::Menu;
   bool saveDataPresent = false;
-  int pauseAction = 0;
+  ui::ActionList pauseList;
 #if defined(MRG_ENABLE_SMOKE_TESTS)
   bool smokePauseCard = false;
   int smokeRomFrames = 0;
@@ -708,21 +705,12 @@ int Application::run(int argc, char **argv) {
   auto keyboardPrompts = [&] {
     return currentPrompts().source.fromKeyboard();
   };
-  bool settingsKeyboardLayout = keyboardPrompts();
   auto syncSettingsLayout = [&] {
-    const bool keyboard = keyboardPrompts();
-    if (keyboard != settingsKeyboardLayout) {
-      settingRow = ui::remapSettingRow(settingCategory, settingRow,
-                                       settingsKeyboardLayout, keyboard);
-      settingsKeyboardLayout = keyboard;
-    }
+    settingsPage.setKeyboardPrompts(keyboardPrompts());
   };
   auto currentSetting = [&] {
     syncSettingsLayout();
-    return ui::settingAt(settingCategory,
-                         coreRefreshFocused ? ui::kSettingsRefreshControlId
-                                            : settingRow,
-                         settingsKeyboardLayout);
+    return settingsPage.setting();
   };
   auto beginBindingCapture = [&](config::InputAction action) {
     bindingCapture = BindingCapture{
@@ -865,8 +853,7 @@ int Application::run(int argc, char **argv) {
   auto openSettings = [&] {
     settingsRepeat.reset();
     refreshCoreRows();
-    coreRefreshFocused = false;
-    settingsRailFocus = true;
+    settingsPage.open();
     screen = Screen::Settings;
   };
   auto finishSession = [&] {
@@ -1056,7 +1043,7 @@ int Application::run(int argc, char **argv) {
     gameEntryHintVisible = false;
     pauseControlHelp = false;
     controlHelpPage = 0;
-    pauseAction = 0;
+    pauseList = ui::pauseActions(options.directGame, currentLanguage());
     pauseVideoPanel = false;
     pauseVideoRow = 0;
     pauseCoreOptionsPanel = false;
@@ -1078,7 +1065,7 @@ int Application::run(int argc, char **argv) {
   // by mistake, and a handheld has no window to reopen once the pak is gone.
   auto requestExit = [&] {
     quitConfirm = true;
-    quitChoice = 0;
+    quitDialog.reset();
   };
   // The About page has nothing to edit, so its confirm key asks GitHub instead:
   // check, then download, then hand the swap to a script that outlives us.
@@ -1158,57 +1145,6 @@ int Application::run(int argc, char **argv) {
       details += "  " + entry.size;
     showBanner(details, 3200);
   };
-  // Focus order of the settings page comes from ui::settingsControls: the
-  // category rail is one column, the rows of the current page the other, and
-  // the core page's refresh button is the first entry of the row column. The
-  // keyboard and the pad both drive this one implementation, so the button
-  // needs no special case and the two devices cannot drift apart.
-  auto currentSettingsControls = [&] {
-    syncSettingsLayout();
-    ui::FocusGrid grid =
-        ui::settingsControls(settingCategory, keyboardPrompts());
-    grid.list(0).focusIndex(settingCategory);
-    // Ids, not indices: the core page's refresh button occupies the first slot,
-    // so the platform rows sit one place further down, and the controller page
-    // keeps each binding in the lane it is drawn in.
-    const int wanted =
-        coreRefreshFocused ? ui::kSettingsRefreshControlId : settingRow;
-    int column = 1;
-    int slot = grid.list(column).indexOfId(wanted);
-    if (slot < 0 && grid.listCount() > 2) {
-      column = 2;
-      slot = grid.list(column).indexOfId(wanted);
-    }
-    if (slot >= 0)
-      grid.list(column).focusIndex(slot);
-    (void)grid.focusList(settingsRailFocus ? 0 : column);
-    return grid;
-  };
-  auto adoptSettingsControls = [&](const ui::FocusGrid &grid) {
-    settingsRailFocus = grid.listIndex() == 0;
-    if (settingsRailFocus) {
-      const int category = grid.list(0).focusedId();
-      if (category >= 0 && category != settingCategory) {
-        settingCategory = category;
-        settingRow = 0;
-        coreRefreshFocused = false;
-        if (settingCategory == 5)
-          refreshCoreRows();
-      } else {
-        // Crossing to the rail gives up the button but keeps the row, so
-        // coming back lands where the player left off.
-        coreRefreshFocused = false;
-      }
-      return;
-    }
-    const int id = grid.list(grid.listIndex()).focusedId();
-    if (id == ui::kSettingsRefreshControlId) {
-      coreRefreshFocused = true;
-    } else if (id >= 0) {
-      coreRefreshFocused = false;
-      settingRow = id;
-    }
-  };
   // What enter does on the focused row -- or on the footer's action button,
   // which names exactly this. One implementation, so the two cannot drift.
   auto activateSettingsRow = [&] {
@@ -1231,46 +1167,25 @@ int Application::run(int argc, char **argv) {
     }
   };
   auto settingsFooter = [&] {
-    return ui::settingsFooterHints(settingCategory, settingRow, coreRows,
-                                   coreRefreshFocused, currentLanguage(),
-                                   currentPrompts());
+    return ui::settingsFooterHints(
+        settingsPage.category(), settingsPage.row(), coreRows,
+        settingsPage.refreshFocused(), currentLanguage(), currentPrompts());
+  };
+  auto performSettingsIntent = [&](ui::SettingsIntent intent) {
+    switch (intent) {
+    case ui::SettingsIntent::Activate: activateSettingsRow(); break;
+    case ui::SettingsIntent::Leave: screen = Screen::Home; break;
+    case ui::SettingsIntent::RefreshCores: refreshCoreRows(); break;
+    case ui::SettingsIntent::None: break;
+    }
   };
   auto settingsNavigate = [&](SettingsNav nav) {
     if (nav == SettingsNav::Confirm || nav == SettingsNav::Cancel)
       settingsRepeat.reset();
-    ui::FocusGrid grid = currentSettingsControls();
-    if (nav == SettingsNav::Cancel) {
+    if (nav == SettingsNav::Cancel)
       bindingCapture.reset();
-      if (grid.listIndex() == 0) {
-        screen = Screen::Home;
-        return;
-      }
-      (void)grid.focusList(0);
-      adoptSettingsControls(grid);
-      return;
-    }
-    if (nav == SettingsNav::Left || nav == SettingsNav::Right) {
-      (void)grid.moveHorizontal(nav == SettingsNav::Left ? -1 : 1);
-      adoptSettingsControls(grid);
-      return;
-    }
-    if (nav == SettingsNav::Up || nav == SettingsNav::Down) {
-      const int direction = nav == SettingsNav::Up ? -1 : 1;
-      if (grid.listIndex() == 0) {
-        (void)grid.list(0).move(direction);
-        adoptSettingsControls(grid);
-        return;
-      }
-      if (grid.moveVertical(direction))
-        adoptSettingsControls(grid);
-      return;
-    }
-    if (grid.listIndex() == 0) {
-      (void)grid.focusList(1);
-      adoptSettingsControls(grid);
-      return;
-    }
-    activateSettingsRow();
+    syncSettingsLayout();
+    performSettingsIntent(settingsPage.navigate(nav));
   };
   auto applySettingsDirection = [&](input::SettingsDirection direction) {
     using Direction = input::SettingsDirection;
@@ -1476,36 +1391,36 @@ int Application::run(int argc, char **argv) {
   auto executePauseAction = [&] {
     if (!session.runtime())
       return;
-    if (pauseAction == 0) {
+    if (pauseList.selectedId() == 0) {
       resumeGame();
       return;
     }
-    if (pauseAction == 3) {
+    if (pauseList.selectedId() == 3) {
       session.runtime()->setFastForward(false);
       session.runtime()->reset();
       resumeGame();
       return;
     }
-    if (pauseAction == 4) {
+    if (pauseList.selectedId() == 4) {
       openPauseVideoPanel();
       return;
     }
-    if (pauseAction == 5) {
+    if (pauseList.selectedId() == 5) {
       openPauseCoreOptionsPanel();
       return;
     }
-    if (pauseAction == ui::kPauseControlHelpAction) {
+    if (pauseList.selectedId() == ui::kPauseControlHelpAction) {
       pauseControlHelp = true;
       controlHelpPage = 0;
       return;
     }
-    if (pauseAction == ui::kPauseReturnHomeAction) {
+    if (pauseList.selectedId() == ui::kPauseReturnHomeAction) {
       leaveGame();
       return;
     }
     std::string stateError;
     const runtime::StateStatus status =
-        pauseAction == 1 ? session.runtime()->saveState(stateSlot, stateError)
+        pauseList.selectedId() == 1 ? session.runtime()->saveState(stateSlot, stateError)
                          : session.runtime()->loadState(stateSlot, stateError);
     if (status == runtime::StateStatus::Saved) {
       refreshStateSlots();
@@ -1538,15 +1453,26 @@ int Application::run(int argc, char **argv) {
       std::fprintf(stderr, "Save data inspection failed: %s\n",
                    saveError.c_str());
   };
+  auto refreshManagementActions = [&] {
+    if (!selectedEntryAvailable())
+      return;
+    const int selected = managementList.selectedId();
+    managementList = ui::managementActions(
+        gameLibrary.entries()[static_cast<std::size_t>(selectedGame)],
+        saveDataPresent, currentLanguage(), managementOrigin != Screen::Home);
+    managementList.focus(selected);
+  };
   auto openManagement = [&](ui::ManagementDialog initialDialog,
                             Screen origin = Screen::Home) {
     if (!selectedEntryAvailable())
       return false;
-    managementAction = 0;
-    confirmationChoice = 0;
+    managementConfirm.reset();
     managementDialog = initialDialog;
     managementOrigin = origin;
     refreshSaveStatus();
+    managementList = ui::managementActions(
+        gameLibrary.entries()[static_cast<std::size_t>(selectedGame)],
+        saveDataPresent, currentLanguage(), origin != Screen::Home);
     screen = Screen::Management;
     return true;
   };
@@ -1582,13 +1508,6 @@ int Application::run(int argc, char **argv) {
   auto managementShowsFavorite = [&] {
     return managementOrigin != Screen::Home;
   };
-  auto managementRowCount = [&] {
-    return managementShowsFavorite() ? ui::kManagementActionCount
-                                     : ui::kManagementShelfActionCount;
-  };
-  auto managementRowAction = [&](int row) {
-    return row + (ui::kManagementActionCount - managementRowCount());
-  };
   // The strip is a legend for the pointer too: 0 confirms whatever has focus,
   // 1 opens the game drawer, 2 requests exit. The keys never land on it, so a
   // click is the only way to press one.
@@ -1609,16 +1528,16 @@ int Application::run(int argc, char **argv) {
     }
   };
   auto executeManagementAction = [&] {
-    switch (managementRowAction(managementAction)) {
+    switch (managementList.selectedId()) {
     case 2:
-      confirmationChoice = 0;
+      managementConfirm.reset();
       managementDialog = ui::ManagementDialog::ConfirmRemoveRom;
       break;
     case 3:
       if (!saveDataPresent) {
         showToast(i18n::TextId::NoSaveData);
       } else {
-        confirmationChoice = 0;
+        managementConfirm.reset();
         managementDialog = ui::ManagementDialog::ConfirmDeleteSave;
       }
       break;
@@ -1637,6 +1556,7 @@ int Application::run(int argc, char **argv) {
         leaveManagement();
         break;
       }
+      refreshManagementActions();
       showToast(entry.favorite ? i18n::TextId::Unfavorite
                                : i18n::TextId::Favorite);
       break;
@@ -1650,10 +1570,6 @@ int Application::run(int argc, char **argv) {
     }
   };
   auto confirmManagementAction = [&] {
-    if (confirmationChoice == 0) {
-      managementDialog = ui::ManagementDialog::Menu;
-      return;
-    }
     if (!selectedEntryAvailable()) {
       leaveManagement();
       return;
@@ -1683,6 +1599,7 @@ int Application::run(int argc, char **argv) {
           saveError);
       managementDialog = ui::ManagementDialog::Menu;
       refreshSaveStatus();
+      refreshManagementActions();
       if (status == runtime::SaveDataStatus::Removed) {
         showToast(i18n::TextId::SaveDeleted);
       } else if (status == runtime::SaveDataStatus::Missing) {
@@ -1870,7 +1787,7 @@ int Application::run(int argc, char **argv) {
     else if (screen == Screen::Management &&
              managementDialog != ui::ManagementDialog::Menu &&
              managementDialog != ui::ManagementDialog::Info)
-      confirmationChoice = direction > 0 ? 1 : 0;
+      managementConfirm.selectDirection(direction);
   };
 
   while (running) {
@@ -1970,7 +1887,7 @@ int Application::run(int argc, char **argv) {
           running = false;
         } else {
           quitConfirm = true;
-          quitChoice = 0;
+          quitDialog.reset();
         }
         continue;
       }
@@ -2062,70 +1979,39 @@ int Application::run(int argc, char **argv) {
         settingsRepeat.reset();
       }
 
-      // The quit dialog is modal: it takes every event from every device, and
-      // nothing below this point sees one. Keeping it here, ahead of the game
-      // and pause branches, is what stops a click from answering the dialog and
-      // then acting on the screen behind it.
-      if (quitConfirm) {
-        // The dialog owns the presses, but releases still belong to the game:
-        // a button held when the dialog opened must not stay pressed after it
-        // closes, and the game keeps running underneath the dialog.
-        if (session.runtime() && (event.type == SDL_KEYUP ||
-                              event.type == SDL_CONTROLLERBUTTONUP ||
-                              event.type == SDL_CONTROLLERAXISMOTION)) {
+      const bool managementModal = screen == Screen::Management &&
+          (managementDialog == ui::ManagementDialog::ConfirmRemoveRom ||
+           managementDialog == ui::ManagementDialog::ConfirmDeleteSave);
+      // Modal events never fall through, including clicks outside the buttons.
+      if (quitConfirm || managementModal) {
+        if (quitConfirm && session.runtime() &&
+            (event.type == SDL_KEYUP ||
+             event.type == SDL_CONTROLLERBUTTONUP ||
+             event.type == SDL_CONTROLLERAXISMOTION))
           session.runtime()->handleEvent(event);
-        }
-        if (event.type == SDL_KEYDOWN && event.key.repeat == 0) {
-          const SDL_Keycode key = event.key.keysym.sym;
-          if (key == SDLK_LEFT || key == SDLK_RIGHT || key == SDLK_UP ||
-              key == SDLK_DOWN) {
-            quitChoice = 1 - quitChoice;
-          } else if (key == SDLK_RETURN || key == SDLK_SPACE) {
-            if (quitChoice == 1)
-              running = false;
-            else
-              quitConfirm = false;
-          } else if (key == SDLK_ESCAPE || key == SDLK_b) {
+        auto &dialog = quitConfirm ? quitDialog : managementConfirm;
+        const auto result = dialog.handleEvent(event, quitConfirm);
+        if (result == ui::DialogResult::Confirmed) {
+          if (quitConfirm)
+            running = false;
+          else
+            confirmManagementAction();
+        } else if (result == ui::DialogResult::Cancelled) {
+          if (quitConfirm)
             quitConfirm = false;
-          }
-        } else if (event.type == SDL_CONTROLLERBUTTONDOWN) {
-          if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_LEFT ||
-              event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT ||
-              event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_UP ||
-              event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_DOWN) {
-            quitChoice = 1 - quitChoice;
-          } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_A) {
-            if (quitChoice == 1)
-              running = false;
-            else
-              quitConfirm = false;
-          } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_B ||
-                     event.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) {
-            quitConfirm = false;
-          }
-        } else if (event.type == SDL_MOUSEMOTION ||
-                   event.type == SDL_MOUSEBUTTONDOWN) {
-          const bool motion = event.type == SDL_MOUSEMOTION;
-          float x = 0.0f;
-          float y = 0.0f;
-          ui::windowToCanvas(
-              motion ? static_cast<float>(event.motion.x)
-                     : static_cast<float>(event.button.x),
-              motion ? static_cast<float>(event.motion.y)
-                     : static_cast<float>(event.button.y),
-              x, y);
-          const int choice = ui::quitConfirmChoiceAt(x, y);
-          if (motion) {
-            if (choice >= 0)
-              quitChoice = choice;
-          } else if (event.button.button == SDL_BUTTON_RIGHT) {
-            quitConfirm = false;
-          } else if (event.button.button == SDL_BUTTON_LEFT && choice >= 0) {
-            quitChoice = choice;
-            if (choice == 1)
-              running = false;
-            else
-              quitConfirm = false;
+          else
+            managementDialog = ui::ManagementDialog::Menu;
+        } else if (managementModal && !quitConfirm &&
+                   event.type == SDL_CONTROLLERAXISMOTION &&
+                   event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX &&
+                   SDL_GetTicks64() - lastAxisMove > 240) {
+          const int direction = event.caxis.value < -22000 ? -1 :
+                                event.caxis.value > 22000 ? 1 : 0;
+          if (direction != 0) {
+            dialog.selectDirection(direction);
+            lastAxisMove = SDL_GetTicks64();
+            heldMoveDirection = direction;
+            nextHeldMove = lastAxisMove + input::kMenuRepeatDelayMs;
           }
         }
         continue;
@@ -2352,10 +2238,9 @@ int Application::run(int argc, char **argv) {
           if (key == SDLK_ESCAPE || key == SDLK_b)
             resumeGame();
           else if (key == SDLK_UP)
-            pauseAction = (pauseAction - 1 + ui::kPauseActionCount) %
-                          ui::kPauseActionCount;
+            pauseList.move(-1);
           else if (key == SDLK_DOWN)
-            pauseAction = (pauseAction + 1) % ui::kPauseActionCount;
+            pauseList.move(1);
           else if (key == SDLK_LEFT)
             stateSlot =
                 (stateSlot - 1 + ui::kStateSlotCount) % ui::kStateSlotCount;
@@ -2377,10 +2262,9 @@ int Application::run(int argc, char **argv) {
               button == SDL_CONTROLLER_BUTTON_BACK)
             resumeGame();
           else if (button == SDL_CONTROLLER_BUTTON_DPAD_UP)
-            pauseAction = (pauseAction - 1 + ui::kPauseActionCount) %
-                          ui::kPauseActionCount;
+            pauseList.move(-1);
           else if (button == SDL_CONTROLLER_BUTTON_DPAD_DOWN)
-            pauseAction = (pauseAction + 1) % ui::kPauseActionCount;
+            pauseList.move(1);
           else if (button == SDL_CONTROLLER_BUTTON_DPAD_LEFT)
             stateSlot =
                 (stateSlot - 1 + ui::kStateSlotCount) % ui::kStateSlotCount;
@@ -2399,8 +2283,7 @@ int Application::run(int argc, char **argv) {
             lastAxisMove = SDL_GetTicks64();
           } else if (direction != 0 &&
                      event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
-            pauseAction = (pauseAction + direction + ui::kPauseActionCount) %
-                          ui::kPauseActionCount;
+            pauseList.move(direction);
             lastAxisMove = SDL_GetTicks64();
           }
         } else if (event.type == SDL_MOUSEBUTTONDOWN) {
@@ -2410,9 +2293,7 @@ int Application::run(int argc, char **argv) {
           if (event.button.button == SDL_BUTTON_RIGHT) {
             resumeGame();
           } else if (event.button.button == SDL_BUTTON_LEFT) {
-            const int action = ui::pauseActionAt(x, y);
-            if (action >= 0) {
-              pauseAction = action;
+            if (pauseList.click(x, y)) {
               executePauseAction();
             } else {
               const int slot = ui::pauseSlotAt(x, y);
@@ -2422,8 +2303,7 @@ int Application::run(int argc, char **argv) {
           }
         } else if (event.type == SDL_MOUSEWHEEL && event.wheel.y != 0) {
           const int direction = event.wheel.y < 0 ? 1 : -1;
-          pauseAction = (pauseAction + direction + ui::kPauseActionCount) %
-                        ui::kPauseActionCount;
+          pauseList.move(direction);
         }
         continue;
       }
@@ -2504,13 +2384,14 @@ int Application::run(int argc, char **argv) {
           else if (key == SDLK_ESCAPE || key == SDLK_b)
             screen = Screen::Home;
         } else if (screen == Screen::Settings) {
-          if (key == SDLK_r && settingCategory == 3 && !settingsRailFocus) {
+          if (key == SDLK_r && settingsPage.category() == 3 &&
+              !settingsPage.railFocused()) {
             settings.input = config::defaultInputBindings();
             if (session.runtime())
               session.runtime()->setInputBindings(settings.input);
             saveSettings(settings);
-          } else if (key == SDLK_r && settingCategory == 5 &&
-                     !settingsRailFocus) {
+          } else if (key == SDLK_r && settingsPage.category() == 5 &&
+                     !settingsPage.railFocused()) {
             refreshCoreRows();
           } else if (key == SDLK_ESCAPE || key == SDLK_b) {
             settingsNavigate(SettingsNav::Cancel);
@@ -2523,30 +2404,19 @@ int Application::run(int argc, char **argv) {
           if (key == SDLK_ESCAPE || key == SDLK_b)
             leaveManagement();
           else if (key == SDLK_UP)
-            managementAction =
-                (managementAction - 1 + managementRowCount()) %
-                managementRowCount();
+            managementList.move(-1);
           else if (key == SDLK_DOWN)
-            managementAction =
-                (managementAction + 1) % managementRowCount();
+            managementList.move(1);
           else if (key == SDLK_RETURN || key == SDLK_SPACE)
             executeManagementAction();
           else if (key == SDLK_DELETE) {
-            confirmationChoice = 0;
+            managementConfirm.reset();
             managementDialog = ui::ManagementDialog::ConfirmRemoveRom;
           }
         } else if (managementDialog == ui::ManagementDialog::Info) {
           if (key == SDLK_ESCAPE || key == SDLK_b || key == SDLK_RETURN ||
               key == SDLK_SPACE)
             managementDialog = ui::ManagementDialog::Menu;
-        } else {
-          if (key == SDLK_ESCAPE || key == SDLK_b)
-            managementDialog = ui::ManagementDialog::Menu;
-          else if (key == SDLK_LEFT || key == SDLK_RIGHT || key == SDLK_UP ||
-                   key == SDLK_DOWN)
-            confirmationChoice = 1 - confirmationChoice;
-          else if (key == SDLK_RETURN || key == SDLK_SPACE)
-            confirmManagementAction();
         }
         break;
       }
@@ -2607,59 +2477,17 @@ int Application::run(int argc, char **argv) {
               managementDialog = ui::ManagementDialog::Menu;
           } else if (event.button.button == SDL_BUTTON_LEFT &&
                      managementDialog == ui::ManagementDialog::Menu) {
-            const int action =
-                ui::managementActionAt(x, y, managementShowsFavorite());
-            if (action >= 0) {
-              managementAction = action;
+            if (managementList.click(x, y)) {
               executeManagementAction();
             }
           } else if (event.button.button == SDL_BUTTON_LEFT &&
                      managementDialog == ui::ManagementDialog::Info) {
             if (ui::managementInfoBackAt(x, y))
               managementDialog = ui::ManagementDialog::Menu;
-          } else if (event.button.button == SDL_BUTTON_LEFT) {
-            const int choice = ui::confirmationChoiceAt(x, y);
-            if (choice >= 0) {
-              confirmationChoice = choice;
-              confirmManagementAction();
-            }
           }
-        } else if (ui::settingsFooterAt(x, y, settingsFooter()) >= 0) {
-          // The strip never takes focus, so a click runs the entry on the spot
-          // instead of parking the keys on it.
-          if (ui::settingsFooterAt(x, y, settingsFooter()) == 0)
-            screen = Screen::Home;
-          else
-            activateSettingsRow();
-        } else if (ui::settingsCategoryAt(x, y) >= 0) {
-          const int clickedCategory = ui::settingsCategoryAt(x, y);
-          settingCategory = clickedCategory;
-          settingRow = 0;
-          coreRefreshFocused = false;
-          settingsRailFocus = false;
-          if (clickedCategory == 5)
-            refreshCoreRows();
-        } else if (settingCategory == 5 && ui::coreRefreshAt(x, y)) {
-          // Clicking the button parks the cursor on it, so a following Enter
-          // repeats the refresh instead of opening the platform below.
-          coreRefreshFocused = true;
-          settingsRailFocus = false;
-          refreshCoreRows();
-        } else {
-          const int clickedRow =
-              ui::settingsRowAt(settingCategory, x, y, keyboardPrompts());
-          if (clickedRow >= 0) {
-            settingRow = clickedRow;
-            coreRefreshFocused = false;
-            settingsRailFocus = false;
-            if (ui::settingCore(currentSetting())) {
-              // Selecting a core never starts a download behind the player.
-              if (event.button.clicks >= 2)
-                activateSettingsRow();
-            } else {
-              activateSettingsRow();
-            }
-          }
+        } else if (screen == Screen::Settings) {
+          performSettingsIntent(settingsPage.click(
+              x, y, event.button.clicks, settingsFooter()));
         }
         break;
       }
@@ -2682,9 +2510,7 @@ int Application::run(int argc, char **argv) {
         } else if (screen == Screen::Management && event.wheel.y != 0 &&
                    managementDialog == ui::ManagementDialog::Menu) {
           const int direction = event.wheel.y < 0 ? 1 : -1;
-          managementAction =
-              (managementAction + direction + managementRowCount()) %
-              managementRowCount();
+          managementList.move(direction);
         }
         break;
       case SDL_CONTROLLERBUTTONDOWN:
@@ -2770,7 +2596,7 @@ int Application::run(int argc, char **argv) {
           } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_A) {
             settingsNavigate(SettingsNav::Confirm);
           } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_Y &&
-                     settingCategory == 3 && !settingsRailFocus) {
+                     settingsPage.category() == 3 && !settingsPage.railFocused()) {
             settings.input = config::defaultInputBindings();
             if (session.runtime())
               session.runtime()->setInputBindings(settings.input);
@@ -2778,12 +2604,9 @@ int Application::run(int argc, char **argv) {
           }
         } else if (managementDialog == ui::ManagementDialog::Menu) {
           if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_UP)
-            managementAction =
-                (managementAction - 1 + managementRowCount()) %
-                managementRowCount();
+            managementList.move(-1);
           else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_DOWN)
-            managementAction =
-                (managementAction + 1) % managementRowCount();
+            managementList.move(1);
           else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_A)
             executeManagementAction();
           else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_B ||
@@ -2793,17 +2616,6 @@ int Application::run(int argc, char **argv) {
           if (event.cbutton.button == SDL_CONTROLLER_BUTTON_A ||
               event.cbutton.button == SDL_CONTROLLER_BUTTON_B ||
               event.cbutton.button == SDL_CONTROLLER_BUTTON_BACK)
-            managementDialog = ui::ManagementDialog::Menu;
-        } else {
-          if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_LEFT ||
-              event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT ||
-              event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_UP ||
-              event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_DOWN)
-            confirmationChoice = 1 - confirmationChoice;
-          else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_A)
-            confirmManagementAction();
-          else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_B ||
-                   event.cbutton.button == SDL_CONTROLLER_BUTTON_BACK)
             managementDialog = ui::ManagementDialog::Menu;
         }
         break;
@@ -2824,9 +2636,7 @@ int Application::run(int argc, char **argv) {
                      event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
             if (screen == Screen::Management &&
                 managementDialog == ui::ManagementDialog::Menu) {
-              managementAction =
-                  (managementAction + direction + managementRowCount()) %
-                  managementRowCount();
+              managementList.move(direction);
             }
             lastAxisMove = SDL_GetTicks64();
           }
@@ -2882,9 +2692,11 @@ int Application::run(int argc, char **argv) {
     std::snprintf(focusBuffer, sizeof(focusBuffer),
                   "%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d",
                   static_cast<int>(screen), static_cast<int>(homeFocus),
-                  homePill, selectedGame, settingCategory, settingRow,
-                  settingsRailFocus ? 1 : 0, bindingCapture ? 1 : 0, pauseAction,
-                  pauseCoreOptionCursor, coreRefreshFocused ? 1 : 0,
+                  homePill, selectedGame, settingsPage.category(),
+                      settingsPage.row(),
+                  settingsPage.railFocused() ? 1 : 0, bindingCapture ? 1 : 0,
+                      pauseList.selectedId(),
+                  pauseCoreOptionCursor, settingsPage.refreshFocused() ? 1 : 0,
                   moreCursor);
     if (focusKey != focusBuffer) {
       if (focusKey.empty()) {
@@ -3027,8 +2839,8 @@ int Application::run(int argc, char **argv) {
           ui::drawPauseVideoPanel(renderer, pauseVideoRow, pauseVideo,
                                   currentLanguage(), accent);
         } else {
-          ui::drawPauseMenu(renderer, session.title(), options.directGame,
-                            pauseAction, stateSlot, stateSlots, pauseFeedback,
+          ui::drawPauseMenu(renderer, session.title(), pauseList, stateSlot,
+              stateSlots, pauseFeedback,
                             pauseFeedbackUntil, currentLanguage(), prompts,
                             accent);
         }
@@ -3044,10 +2856,12 @@ int Application::run(int argc, char **argv) {
                         currentLanguage(), prompts, focusOpacity,
                         ui::accentColor(settings.accent), &coverCache);
     } else if (screen == Screen::Settings) {
-      ui::drawSettings(renderer, settings, settingCategory, settingRow,
+      ui::drawSettings(renderer, settings, settingsPage.category(),
+          settingsPage.row(),
                        bindingCapture.has_value(), activeControllerName(),
                        resolvedControllerStyle(), coreRows, prompts,
-                       settingsRailFocus, focusOpacity, coreRefreshFocused);
+                       settingsPage.railFocused(), focusOpacity,
+                           settingsPage.refreshFocused());
     } else if (selectedEntryAvailable()) {
       // The drawer sits over the page it was opened from. The wall opened it
       // too, so the covers stay behind it instead of the shelf reappearing.
@@ -3066,13 +2880,13 @@ int Application::run(int argc, char **argv) {
       ui::drawGameManagementOverlay(
           renderer,
           gameLibrary.entries()[static_cast<std::size_t>(selectedGame)],
-          managementAction, managementDialog, confirmationChoice,
+          managementList, managementDialog, managementConfirm.choice(),
           saveDataPresent, currentLanguage(), ui::accentColor(settings.accent),
           managementShowsFavorite());
     }
 
     if (quitConfirm) {
-      ui::drawQuitConfirm(renderer, quitChoice, currentLanguage(),
+      ui::drawQuitConfirm(renderer, quitDialog.choice(), currentLanguage(),
                           ui::accentColor(settings.accent));
     }
 
@@ -3116,13 +2930,10 @@ int Application::run(int argc, char **argv) {
         screen = Screen::More;
       } else if (!smokeHomeQuit) {
         quitConfirm = true;
-        quitChoice = 0;
+        quitDialog.reset();
         smokeHomeQuit = true;
-      } else if (!smokeHomeDone) {
-        // A capture reads the frame that was just presented, so the dialog
-        // needs one full frame on screen before the shot is taken.
-        smokeHomeDone = true;
       } else {
+        // Finish only after the dialog frame has actually been captured.
         captureFrame(renderer, "home-quit-screenshot.bmp");
         quitConfirm = false;
         smokeHomeDone = true;
@@ -3137,11 +2948,10 @@ int Application::run(int argc, char **argv) {
           smokeHomeMoreCaptured = true;
         }
       } else if (!smokeHomeDone) {
-        smokeHomeDone = true;
         smokeHomeQuit = true;
         screen = Screen::Home;
         quitConfirm = true;
-        quitChoice = 0;
+        quitDialog.reset();
       }
     }
     else if (options.smokeSettings && screen == Screen::Settings) {
@@ -3155,41 +2965,35 @@ int Application::run(int argc, char **argv) {
                  elapsed >= 1200) {
         captureFrame(renderer, "settings-display-screenshot.bmp");
         smokeSettingsDisplay = true;
-        settingCategory = 2;
-        settingRow = 1;
+        settingsPage.select(2, 1);
       } else if (smokeSettingsDisplay && !smokeSettingsAudio &&
                  elapsed >= 1800) {
         captureFrame(renderer, "settings-audio-screenshot.bmp");
         smokeSettingsAudio = true;
         // The controller page is the densest one: two columns of bindings.
-        settingCategory = 3;
-        settingRow = 4;
+        settingsPage.select(3, 4);
       } else if (smokeSettingsAudio && !smokeSettingsController &&
                  elapsed >= 2400) {
         captureFrame(renderer, "settings-controller-screenshot.bmp");
         smokeSettingsController = true;
         // The library page is the one page with an action row, so the capture
         // lands on the scan rather than the folder report above it.
-        settingCategory = 4;
-        settingRow = 1;
+        settingsPage.select(4, 1);
       } else if (smokeSettingsController && !smokeSettingsLibrary &&
                  elapsed >= 3000) {
         captureFrame(renderer, "settings-library-screenshot.bmp");
         smokeSettingsLibrary = true;
-        settingCategory = 5;
-        settingRow = 0;
+        settingsPage.select(5, 0);
         refreshCoreRows();
       } else if (smokeSettingsLibrary && !smokeSettingsCores &&
                  elapsed >= 3400) {
         captureFrame(renderer, "settings-cores-screenshot.bmp");
         smokeSettingsCores = true;
-        settingCategory = 6;
-        settingRow = 0;
+        settingsPage.select(6, 0);
       } else if (smokeSettingsCores && !smokeSettingsTheme && elapsed >= 3800) {
         captureFrame(renderer, "settings-theme-screenshot.bmp");
         smokeSettingsTheme = true;
-        settingCategory = 7;
-        settingRow = 0;
+        settingsPage.select(7, 0);
       } else if (smokeSettingsTheme && !smokeSettingsAbout &&
                  elapsed >= 4200) {
         captureFrame(renderer, "settings-about-screenshot.bmp");
@@ -3206,7 +3010,7 @@ int Application::run(int argc, char **argv) {
         smokePauseCard = true;
         // The display panel lives behind the pause card, so the same run
         // proves both screens render.
-        pauseAction = 4;
+        pauseList.focus(4);
         executePauseAction();
       } else if (smokePauseCard && pauseVideoPanel) {
         captureFrame(renderer, "pause-display-screenshot.bmp");
@@ -3214,13 +3018,13 @@ int Application::run(int argc, char **argv) {
         // The options panel sits behind the same action, so the run proves
         // both cards render.
         pauseVideoPanel = false;
-        pauseAction = 5;
+        pauseList.focus(5);
         executePauseAction();
       } else if (smokePauseVideo && pauseCoreOptionsPanel) {
         captureFrame(renderer, "pause-options-screenshot.bmp");
         smokePauseCoreOptions = true;
         pauseCoreOptionsPanel = false;
-        pauseAction = ui::kPauseControlHelpAction;
+        pauseList.focus(ui::kPauseControlHelpAction);
         executePauseAction();
       } else if (smokePauseCoreOptions && pauseControlHelp) {
         captureFrame(renderer, "pause-controls-screenshot.bmp");

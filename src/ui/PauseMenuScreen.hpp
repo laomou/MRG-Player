@@ -2,6 +2,8 @@
 
 #include <SDL.h>
 
+#include "ui/ActionList.hpp"
+
 #include <array>
 #include <string>
 #include <string_view>
@@ -26,8 +28,11 @@ struct StateSlotView {
   SDL_Texture *thumbnail = nullptr;
 };
 
+[[nodiscard]] ActionList pauseActions(bool directGame,
+                                      i18n::Language language);
+
 void drawPauseMenu(SDL_Renderer *renderer, std::string_view gameTitle,
-                   bool directGame, int selectedAction, int stateSlot,
+                   const ActionList &actions, int stateSlot,
                    const std::array<StateSlotView, kStateSlotCount> &slots,
                    std::string_view feedback, Uint64 feedbackUntil,
                    i18n::Language language,

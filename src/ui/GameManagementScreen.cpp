@@ -89,7 +89,8 @@ const ManagementLayout &managementLayout(int actionCount) {
 }
 
 void drawMenu(SDL_Renderer *renderer, const library::GameEntry &entry,
-              int selectedAction, bool saveDataPresent, i18n::Language language,
+              const ActionList &actions, bool saveDataPresent,
+              i18n::Language language,
               SDL_Color themeAccent, bool showFavorite) {
   const ManagementLayout &layout =
       managementLayout(showFavorite ? kManagementActionCount
@@ -115,33 +116,8 @@ void drawMenu(SDL_Renderer *renderer, const library::GameEntry &entry,
   fill(renderer, panel.header.x, panel.header.bottom(), panel.header.w, 1,
        {255, 255, 255, 30});
 
-  // Frequent actions first; destructive actions are separated at the bottom.
-  // The shelf drops the favourite row: favourites only order the library, so
-  // the shelf would offer an action it cannot show the effect of.
-  std::vector<std::pair<TextId, std::string>> rows;
-  rows.reserve(static_cast<std::size_t>(kManagementActionCount));
-  if (showFavorite)
-    rows.push_back({entry.favorite ? TextId::Unfavorite : TextId::Favorite,
-                    tr(TextId::FavoriteDescription, language)});
-  rows.push_back({TextId::GameInfo, tr(TextId::GameInfoDescription, language)});
-  rows.push_back(
-      {TextId::RemoveFromLibrary, tr(TextId::RemoveRomDescription, language)});
-  rows.push_back(
-      {TextId::DeleteSaveData,
-       tr(saveDataPresent ? TextId::DeleteSaveDescription : TextId::NoSaveData,
-          language)});
+  actions.draw(renderer, themeAccent);
   const int firstDestructive = showFavorite ? 2 : 1;
-  for (int index = 0; index < static_cast<int>(rows.size()); ++index) {
-    ActionRowStyle style;
-    style.selected = index == selectedAction;
-    style.destructive = index >= firstDestructive;
-    style.radius = 12.0f;
-    style.textInset = 18.0f;
-    drawActionRow(renderer, layout.actions.item(index),
-                  tr(rows[static_cast<std::size_t>(index)].first, language),
-                  rows[static_cast<std::size_t>(index)].second, themeAccent,
-                  style);
-  }
   // The destructive group opens with a hairline. The rows are packed, so the
   // rule has to sit in the gap above them: anchored 18 px up it painted across
   // the bottom of the previous plate and read as a stray line inside the row.
@@ -238,14 +214,36 @@ void drawInfo(SDL_Renderer *renderer, const library::GameEntry &entry,
 
 } // namespace
 
+ActionList managementActions(const library::GameEntry &entry,
+                             bool saveDataPresent, i18n::Language language,
+                             bool showFavorite) {
+  std::vector<ActionItem> items;
+  if (showFavorite)
+    items.push_back({0, tr(entry.favorite ? TextId::Unfavorite
+                                        : TextId::Favorite, language),
+                     tr(TextId::FavoriteDescription, language)});
+  items.push_back({1, tr(TextId::GameInfo, language),
+                   tr(TextId::GameInfoDescription, language)});
+  items.push_back({2, tr(TextId::RemoveFromLibrary, language),
+                   tr(TextId::RemoveRomDescription, language), true});
+  items.push_back({3, tr(TextId::DeleteSaveData, language),
+                   tr(saveDataPresent ? TextId::DeleteSaveDescription
+                                      : TextId::NoSaveData, language), true});
+  ActionList list;
+  const auto layout = managementLayout(static_cast<int>(items.size()));
+  list.update(layout.actions, std::move(items));
+  return list;
+}
+
 void drawGameManagementOverlay(SDL_Renderer *renderer,
                                const library::GameEntry &entry,
-                               int selectedAction, ManagementDialog dialog,
+                               const ActionList &actions,
+                               ManagementDialog dialog,
                                int confirmationChoice, bool saveDataPresent,
                                i18n::Language language, SDL_Color accent,
                                bool showFavorite) {
   fill(renderer, 0, 0, kCanvasWidth, kCanvasHeight, {3, 7, 16, 65});
-  drawMenu(renderer, entry, selectedAction, saveDataPresent, language, accent,
+  drawMenu(renderer, entry, actions, saveDataPresent, language, accent,
            showFavorite);
   if (dialog == ManagementDialog::ConfirmRemoveRom ||
       dialog == ManagementDialog::ConfirmDeleteSave) {

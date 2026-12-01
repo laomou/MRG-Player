@@ -24,6 +24,58 @@ DialogLayout dialogLayout() {
            2, 18, Axis::Horizontal}};
 }
 
+void ConfirmDialog::reset() noexcept { choice_ = 0; }
+int ConfirmDialog::choice() const noexcept { return choice_; }
+void ConfirmDialog::selectDirection(int direction) noexcept {
+  if (direction != 0)
+    choice_ = direction > 0 ? 1 : 0;
+}
+
+DialogResult ConfirmDialog::handleEvent(const SDL_Event &event, bool hover) {
+  const auto activate = [&] {
+    return choice_ == 1 ? DialogResult::Confirmed : DialogResult::Cancelled;
+  };
+  if (event.type == SDL_KEYDOWN && event.key.repeat == 0) {
+    const auto key = event.key.keysym.sym;
+    if (key == SDLK_LEFT || key == SDLK_RIGHT || key == SDLK_UP ||
+        key == SDLK_DOWN)
+      choice_ = 1 - choice_;
+    else if (key == SDLK_RETURN || key == SDLK_SPACE)
+      return activate();
+    else if (key == SDLK_ESCAPE || key == SDLK_b)
+      return DialogResult::Cancelled;
+  } else if (event.type == SDL_CONTROLLERBUTTONDOWN) {
+    const auto button = event.cbutton.button;
+    if (button == SDL_CONTROLLER_BUTTON_DPAD_LEFT ||
+        button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT ||
+        button == SDL_CONTROLLER_BUTTON_DPAD_UP ||
+        button == SDL_CONTROLLER_BUTTON_DPAD_DOWN)
+      choice_ = 1 - choice_;
+    else if (button == SDL_CONTROLLER_BUTTON_A)
+      return activate();
+    else if (button == SDL_CONTROLLER_BUTTON_B ||
+             button == SDL_CONTROLLER_BUTTON_BACK)
+      return DialogResult::Cancelled;
+  } else if (event.type == SDL_MOUSEBUTTONDOWN ||
+             (hover && event.type == SDL_MOUSEMOTION)) {
+    const bool motion = event.type == SDL_MOUSEMOTION;
+    if (!motion && event.button.button == SDL_BUTTON_RIGHT)
+      return DialogResult::Cancelled;
+    if (!motion && event.button.button != SDL_BUTTON_LEFT)
+      return DialogResult::Pending;
+    float x = 0, y = 0;
+    windowToCanvas(motion ? event.motion.x : event.button.x,
+                   motion ? event.motion.y : event.button.y, x, y);
+    const int hit = dialogChoiceAt(dialogLayout(), x, y);
+    if (hit >= 0) {
+      choice_ = hit;
+      if (!motion)
+        return activate();
+    }
+  }
+  return DialogResult::Pending;
+}
+
 void drawDialog(SDL_Renderer *renderer, const DialogLayout &layout,
                 std::string_view title, std::string_view body,
                 const std::array<std::string_view, 2> &actions, int choice,
