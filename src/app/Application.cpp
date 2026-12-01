@@ -523,6 +523,7 @@ int Application::run(int argc, char **argv) {
   selectedGame = std::clamp(selectedGame, 0, shelfCount - 1);
   using SettingsNav = ui::SettingsNav;
   input::SettingsRepeat settingsRepeat;
+  input::SettingsRepeat menuStickRepeat;
   bool rewindHeld = false;
 #if defined(MRG_ENABLE_SMOKE_TESTS)
   const Uint64 smokeSettingsStart = SDL_GetTicks64();
@@ -1770,8 +1771,45 @@ int Application::run(int argc, char **argv) {
   std::uint64_t menuCoverRevision = 0;
   bool menuToastActive = false;
 
-  // Where the left stick points right now. Axis events stop arriving the moment
-  // its value settles, so a held stick can only be seen by asking for it.
+  auto applyMenuStickDirection = [&](input::SettingsDirection direction) {
+    using Direction = input::SettingsDirection;
+    if (direction == Direction::Decrease || direction == Direction::Increase) {
+      const int step = direction == Direction::Decrease ? -1 : 1;
+      if (screen == Screen::More)
+        moveMoreCursor(step, 0);
+      else if (screen == Screen::Management &&
+               managementDialog == ui::ManagementDialog::Menu)
+        managementList.move(step);
+      else if (screen == Screen::Pause)
+        moveStateSlot(step);
+      return;
+    }
+    const int vertical = direction == Direction::Up ? -1 : 1;
+    if (screen == Screen::More) {
+      moveMoreCursor(0, vertical);
+      return;
+    }
+    if (screen == Screen::Management) {
+      if (managementDialog == ui::ManagementDialog::Menu)
+        managementList.move(vertical);
+      return;
+    }
+    if (screen != Screen::Pause)
+      return;
+    if (pauseControlHelp) {
+      const int pages = ui::controlHelpPageCount(currentControlHelp());
+      controlHelpPage =
+          std::clamp(controlHelpPage + vertical, 0, pages - 1);
+    } else if (pauseCoreOptionsPanel) {
+      movePauseCoreOption(vertical);
+    } else if (pauseVideoPanel) {
+      pauseVideoRow = std::clamp(pauseVideoRow + vertical, 0,
+                                 ui::kPauseVideoRowCount - 1);
+    } else {
+      pauseList.move(vertical);
+    }
+  };
+
   auto menuStickDirection = [&]() -> int {
 #if defined(MRG_PLATFORM_TRIMUI)
     if (brickJoystick != nullptr) {
@@ -1895,6 +1933,16 @@ int Application::run(int argc, char **argv) {
           applySettingsDirection(*direction);
           continue;
         }
+      }
+
+      if (screen != Screen::Settings) {
+        if (const auto direction =
+                menuStickRepeat.handleMenuEvent(event, SDL_GetTicks64())) {
+          applyMenuStickDirection(*direction);
+          continue;
+        }
+      } else {
+        menuStickRepeat.reset();
       }
 
       if (event.type == SDL_QUIT) {
@@ -2605,7 +2653,9 @@ int Application::run(int argc, char **argv) {
         }
         break;
       case SDL_CONTROLLERAXISMOTION: {
-        if (screen == Screen::Settings)
+        if (screen == Screen::Settings ||
+            (screen != Screen::Home && screen != Screen::More &&
+             screen != Screen::Management && screen != Screen::Pause))
           break;
         if (SDL_GetTicks64() - lastAxisMove > 240) {
           const int direction = event.caxis.value < -22000
@@ -2643,6 +2693,15 @@ int Application::run(int argc, char **argv) {
 
     // Everything the tilt produced has been handled above; a stick that is still
     // held keeps stepping the menu here, because no further axis event arrives.
+    if (screen == Screen::Home || screen == Screen::Management ||
+        screen == Screen::More || screen == Screen::Pause) {
+      if (const auto direction = menuStickRepeat.poll(SDL_GetTicks64())) {
+        applyMenuStickDirection(*direction);
+        menuDirty = true;
+      }
+    } else {
+      menuStickRepeat.reset();
+    }
     if (screen == Screen::Home || screen == Screen::Management) {
       const int stick = menuStickDirection();
       const Uint64 now = SDL_GetTicks64();
