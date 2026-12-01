@@ -16,6 +16,9 @@ public:
   handleEvent(const SDL_Event &event, Uint64 now,
               SDL_Keycode menuKey = SDLK_UNKNOWN);
   std::optional<SettingsDirection> poll(Uint64 now);
+  // Other menus opt into stick repeat only; d-pad buttons stay one-shot.
+  std::optional<SettingsDirection>
+  handleMenuEvent(const SDL_Event &event, Uint64 now);
   void reset() noexcept;
 
 private:

@@ -30,7 +30,7 @@ void testUiInteractions() {
   list.move(1);
   check(list.selectedId() == 30, "Navigation skips disabled actions");
   list.move(1);
-  check(list.selectedId() == 10, "Action lists wrap");
+  check(list.selectedId() == 30, "Action lists stop at the last action");
   check(!list.click(20, 52) && !list.click(110, 25) && !list.click(20, 60),
         "Gaps, half-open edges and disabled rows cannot act");
   check(list.click(20, 95) == 30, "Pointer activation returns stable IDs");
@@ -45,11 +45,25 @@ void testUiInteractions() {
   auto shelf = managementActions(entry, false, i18n::Language::English, false);
   check(shelf.activate() == 1, "Hiding Favorite leaves Info's stable ID");
   shelf.move(-1);
+  check(shelf.activate() == 1,
+        "Up at the first management action stays on Info");
+  shelf.move(1);
+  shelf.move(1);
   check(shelf.activate() == 3, "Missing saves remain explainable actions");
+  shelf.move(1);
+  check(shelf.activate() == 3,
+        "Down at the last management action stays on Delete Save");
   auto pause = pauseActions(false, i18n::Language::English);
   pause.move(-1);
+  check(pause.activate() == 0,
+        "Up at the first pause action stays on Resume");
+  for (int index = 1; index < kPauseActionCount; ++index)
+    pause.move(1);
   check(pause.activate() == kPauseReturnHomeAction,
-        "Pause uses the same wrap and activation implementation");
+        "Down walks to the final pause action");
+  pause.move(1);
+  check(pause.activate() == kPauseReturnHomeAction,
+        "Down at the last pause action stays on Return to Library");
 
   SDL_Event event{};
   for (const SDL_Keycode key : {SDLK_UP, SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT,
@@ -133,10 +147,18 @@ void testUiInteractions() {
 
   SettingsPage page;
   (void)page.navigate(SettingsNav::Up);
-  check(page.category() == settingCategoryCount() - 1 && page.railFocused(),
-        "The category rail wraps");
+  check(page.category() == 0 && page.railFocused(),
+        "The category rail stops at its first category");
   (void)page.navigate(SettingsNav::Down);
-  check(page.category() == 0, "Rail wrap returns to General");
+  check(page.category() == 1,
+        "Down from General reaches the next category");
+  page.select(0);
+  (void)page.navigate(SettingsNav::Down);
+  check(page.category() == 1, "The rail advances normally from its first item");
+  page.select(settingCategoryCount() - 1);
+  (void)page.navigate(SettingsNav::Down);
+  check(page.category() == settingCategoryCount() - 1,
+        "Down at the last category does not wrap to General");
   check(page.navigate(SettingsNav::Confirm) == SettingsIntent::None &&
             !page.railFocused(), "Confirm enters content without acting");
   (void)page.navigate(SettingsNav::Up);
@@ -220,4 +242,22 @@ void testUiInteractions() {
     (void)page.navigate(SettingsNav::Down);
   }
   check(page.category() == 4, "SettingsPage responds to held-stick commands");
+
+  // Held-stick repeat must stop at the final category instead of cycling from
+  // About back to General and continuing down the page.
+  page.open();
+  check(page.navigate(SettingsNav::Confirm) == SettingsIntent::None &&
+            !page.railFocused(),
+        "Held-stick boundary test enters the settings content");
+  const int lastCategory = settingCategoryCount() - 1;
+  page.select(lastCategory, settingRowCount(lastCategory, true) - 1, false);
+  for (int index = 0; index < 8; ++index)
+    (void)page.navigate(SettingsNav::Down);
+  check(page.category() == lastCategory &&
+            page.row() == settingRowCount(lastCategory, true) - 1,
+        "Down at the final settings row stays on that row");
+  check(page.navigate(SettingsNav::Down) == SettingsIntent::None &&
+            page.category() == lastCategory &&
+            page.row() == settingRowCount(lastCategory, true) - 1,
+        "Repeated Down cannot wrap to the first category");
 }

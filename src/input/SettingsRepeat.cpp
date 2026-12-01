@@ -39,6 +39,40 @@ Direction axisDirection(int axis, int sign) {
 }
 } // namespace
 
+std::optional<SettingsDirection>
+SettingsRepeat::handleMenuEvent(const SDL_Event &event, Uint64 now) {
+  switch (event.type) {
+  case SDL_CONTROLLERAXISMOTION:
+    return axis(event.caxis, now);
+  case SDL_CONTROLLERDEVICEREMOVED:
+  case SDL_JOYDEVICEREMOVED: {
+    const auto device = event.type == SDL_CONTROLLERDEVICEREMOVED
+                            ? event.cdevice.which : event.jdevice.which;
+    if (source_ == Source::Axis && device_ == device)
+      reset();
+    break;
+  }
+  case SDL_WINDOWEVENT:
+    if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
+      reset();
+    break;
+  case SDL_KEYDOWN:
+  case SDL_KEYUP:
+  case SDL_CONTROLLERBUTTONDOWN:
+  case SDL_CONTROLLERBUTTONUP:
+  case SDL_MOUSEMOTION:
+  case SDL_MOUSEBUTTONDOWN:
+  case SDL_MOUSEBUTTONUP:
+  case SDL_MOUSEWHEEL:
+  case SDL_QUIT:
+    reset();
+    break;
+  default:
+    break;
+  }
+  return std::nullopt;
+}
+
 void SettingsRepeat::reset() noexcept {
   source_ = Source::Idle;
   device_ = -1;

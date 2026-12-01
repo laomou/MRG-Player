@@ -158,5 +158,39 @@ int main() {
   check(repeat.poll(320) == D::Down, "custom direction binding repeats");
   repeat.handleEvent(key(false, SDLK_j), 321, SDLK_UNKNOWN);
   check(!repeat.poll(1000), "release works even if translation changes");
+  // Menu pages share the stick timing but never turn d-pad presses into repeat.
+  input::SettingsRepeat menu;
+  check(menu.handleMenuEvent(axis(10, SDL_CONTROLLER_AXIS_LEFTY, 25000), 0) ==
+            D::Down,
+        "menu stick tilt moves focus immediately");
+  check(!menu.poll(319), "menu stick waits for the repeat delay");
+  check(menu.poll(320) == D::Down, "menu hold repeats without axis events");
+  check(menu.poll(470) == D::Down, "menu hold keeps repeating");
+  menu.handleMenuEvent(axis(10, SDL_CONTROLLER_AXIS_LEFTY, 0), 471);
+  check(!menu.poll(620), "menu recenter stops focus repeat");
+  check(!menu.handleMenuEvent(
+            button(10, true, SDL_CONTROLLER_BUTTON_DPAD_DOWN), 0) &&
+            !menu.poll(320),
+        "menu d-pad stays one-shot");
+  check(menu.handleMenuEvent(axis(10, SDL_CONTROLLER_AXIS_LEFTX, -25000), 0) ==
+            D::Decrease,
+        "menu horizontal stick maps to left");
+  menu.handleMenuEvent(button(10, true, SDL_CONTROLLER_BUTTON_A), 1);
+  check(!menu.poll(320), "confirmation cancels menu stick repeat");
+  check(menu.handleMenuEvent(axis(10, SDL_CONTROLLER_AXIS_LEFTX, 25000), 0) ==
+            D::Increase,
+        "menu horizontal stick maps to right");
+  SDL_Event removed{};
+  removed.type = SDL_CONTROLLERDEVICEREMOVED;
+  removed.cdevice.which = 10;
+  menu.handleMenuEvent(removed, 1);
+  check(!menu.poll(320), "device removal cancels menu stick repeat");
+  menu.handleMenuEvent(axis(10, SDL_CONTROLLER_AXIS_LEFTY, -25000), 0);
+  SDL_Event lostMenu{};
+  lostMenu.type = SDL_WINDOWEVENT;
+  lostMenu.window.event = SDL_WINDOWEVENT_FOCUS_LOST;
+  menu.handleMenuEvent(lostMenu, 1);
+  check(!menu.poll(320), "focus loss cancels menu stick repeat");
+
   std::puts("Settings repeat timing, ownership and cancellation: PASS");
 }
