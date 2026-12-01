@@ -351,6 +351,87 @@ int settingRowCount(int category, bool keyboardPrompts) {
   return 1;
 }
 
+SettingId settingAt(int category, int row, bool keyboardPrompts) {
+  if (category == 5 && row == kSettingsRefreshControlId)
+    return SettingId::RefreshCores;
+  if (category < 0 || category >= settingCategoryCount() || row < 0 ||
+      row >= settingRowCount(category, keyboardPrompts))
+    return SettingId::None;
+  using Id = SettingId;
+  static constexpr Id general[]{Id::Language, Id::StartupPage,
+      Id::RememberSelection, Id::Rewind, Id::Runahead};
+  static constexpr Id display[]{Id::Fullscreen, Id::VideoAspect,
+      Id::IntegerScale, Id::Overscan};
+  static constexpr Id audio[]{Id::Volume, Id::Muted, Id::FastForwardAudio};
+  static constexpr Id controller[]{Id::PromptDevice, Id::ControllerStyle,
+      Id::ActiveController, Id::BindingsPlayer,
+      Id::BindA, Id::BindB, Id::BindSelect, Id::BindStart, Id::BindUp,
+      Id::BindDown, Id::BindLeft, Id::BindRight, Id::BindTurboA,
+      Id::BindTurboB, Id::BindX, Id::BindY, Id::BindL, Id::BindR,
+      Id::AnalogDeadZone};
+  static_assert(std::size(controller) == 5 + config::kInputActionCount);
+  static constexpr Id library[]{Id::RomDirectory, Id::ScanRoms};
+  static constexpr Id cores[]{Id::CoreNes, Id::CoreGba, Id::CoreSnes,
+      Id::CoreGb, Id::CoreGenesis};
+  static constexpr Id theme[]{Id::Accent, Id::CaseLighting};
+  switch (category) {
+  case 0: return general[generalSettingAt(row, keyboardPrompts)];
+  case 1: return display[displaySettingAt(row)];
+  case 2: return audio[row];
+  case 3: return controller[row];
+  case 4: return library[row];
+  case 5: return cores[row];
+  case 6: return theme[row];
+  case 7: return Id::CheckForUpdates;
+  default: return Id::None;
+  }
+}
+
+std::optional<config::InputAction> settingBinding(SettingId id) {
+  using Action = config::InputAction;
+  switch (id) {
+  case SettingId::BindA: return Action::A;
+  case SettingId::BindB: return Action::B;
+  case SettingId::BindSelect: return Action::Select;
+  case SettingId::BindStart: return Action::Start;
+  case SettingId::BindUp: return Action::Up;
+  case SettingId::BindDown: return Action::Down;
+  case SettingId::BindLeft: return Action::Left;
+  case SettingId::BindRight: return Action::Right;
+  case SettingId::BindTurboA: return Action::TurboA;
+  case SettingId::BindTurboB: return Action::TurboB;
+  case SettingId::BindX: return Action::X;
+  case SettingId::BindY: return Action::Y;
+  case SettingId::BindL: return Action::L;
+  case SettingId::BindR: return Action::R;
+  default: return std::nullopt;
+  }
+}
+
+std::optional<game::GamePlatform> settingCore(SettingId id) {
+  using Platform = game::GamePlatform;
+  switch (id) {
+  case SettingId::CoreNes: return Platform::Nes;
+  case SettingId::CoreGba: return Platform::Gba;
+  case SettingId::CoreSnes: return Platform::Snes;
+  case SettingId::CoreGb: return Platform::GameBoy;
+  case SettingId::CoreGenesis: return Platform::Genesis;
+  default: return std::nullopt;
+  }
+}
+
+int remapSettingRow(int category, int row, bool wasKeyboard, bool isKeyboard) {
+  const SettingId id = settingAt(category, row, wasKeyboard);
+  if (id == SettingId::RefreshCores)
+    return row;
+  const int count = settingRowCount(category, isKeyboard);
+  for (int candidate = 0; candidate < count; ++candidate) {
+    if (settingAt(category, candidate, isKeyboard) == id)
+      return candidate;
+  }
+  return std::clamp(row, 0, std::max(0, count - 1));
+}
+
 FocusGrid settingsControls(int category, bool keyboardPrompts) {
   ControlList rail;
   std::vector<Control> categories;
@@ -457,75 +538,78 @@ bool coreRefreshAt(float x, float y) {
   return kCoreRefresh.contains(x, y);
 }
 
-void changeSetting(AppSettings &settings, int category, int row,
-                   int direction, bool keyboardPrompts) {
-  if (category == 0) {
-    switch (generalSettingAt(row, keyboardPrompts)) {
-    case 0:
-      settings.language = (settings.language + direction + 2) % 2;
-      break;
-    case 1:
-      settings.startupPage = (settings.startupPage + direction + 2) % 2;
-      break;
-    case 2:
-      settings.rememberSelection = !settings.rememberSelection;
-      break;
-    case kRewindSetting:
-      settings.rewind = !settings.rewind;
-      break;
-    default:
-      settings.runahead = (settings.runahead + direction + 4) % 4;
-      break;
-    }
-  } else if (category == 1) {
-    switch (displaySettingAt(row)) {
-    case 0:
-      settings.fullscreen = !settings.fullscreen;
-      break;
-    case 1:
-      settings.videoAspect = (settings.videoAspect + direction + 3) % 3;
-      break;
-    case 2:
-      settings.videoIntegerScale = !settings.videoIntegerScale;
-      break;
-    default:
-      // Three stops that wrap, so a press at either end moves the setting
-      // instead of doing nothing.
-      settings.videoOverscan =
-          (settings.videoOverscan + direction * 8 + 24) % 24;
-      break;
-    }
-  } else if (category == 2) {
-    if (row == 0)
-      settings.volume = (settings.volume + direction * 10 + 110) % 110;
-    else if (row == 1)
-      settings.audioMuted = !settings.audioMuted;
-    else
-      settings.fastForwardAudio = (settings.fastForwardAudio + 1) % 2;
-  } else if (category == 6) {
-    if (row == 0)
-      settings.accent = (settings.accent + direction + kAccentCount) %
-                        kAccentCount;
-    else if (kThemeRowCount > 1)
-      settings.ledLighting = !settings.ledLighting;
-  } else if (category == 3) {
-    if (row == 0) {
-      const int value =
-          (static_cast<int>(settings.promptDevice) + direction + 3) % 3;
-      settings.promptDevice = static_cast<config::PromptDeviceMode>(value);
-    } else if (row == 1) {
-      const int value =
-          (static_cast<int>(settings.controllerStyle) + direction + 5) % 5;
-      settings.controllerStyle = static_cast<config::ControllerStyle>(value);
-    } else if (row == 3) {
-      settings.bindingsPlayer = (settings.bindingsPlayer + direction + 2) % 2;
-    } else if (row == 4 + static_cast<int>(config::kInputActionCount)) {
-      settings.input.analogDeadZone =
-          (settings.input.analogDeadZone - 4000 + direction * 1000 + 27000) %
-              27000 +
-          4000;
-    }
+bool changeSetting(AppSettings &settings, SettingId id, int direction) {
+  if (direction == 0)
+    return false;
+  direction = direction > 0 ? 1 : -1;
+  switch (id) {
+  case SettingId::Language:
+    settings.language = (settings.language + direction + 2) % 2;
+    break;
+  case SettingId::StartupPage:
+    settings.startupPage = (settings.startupPage + direction + 2) % 2;
+    break;
+  case SettingId::RememberSelection:
+    settings.rememberSelection = !settings.rememberSelection;
+    break;
+  case SettingId::Rewind:
+    settings.rewind = !settings.rewind;
+    break;
+  case SettingId::Runahead:
+    settings.runahead = (settings.runahead + direction + 4) % 4;
+    break;
+  case SettingId::Fullscreen:
+    settings.fullscreen = !settings.fullscreen;
+    break;
+  case SettingId::VideoAspect:
+    settings.videoAspect = (settings.videoAspect + direction + 3) % 3;
+    break;
+  case SettingId::IntegerScale:
+    settings.videoIntegerScale = !settings.videoIntegerScale;
+    break;
+  case SettingId::Overscan:
+    settings.videoOverscan =
+        (settings.videoOverscan + direction * 8 + 24) % 24;
+    break;
+  case SettingId::Volume:
+    settings.volume = (settings.volume + direction * 10 + 110) % 110;
+    break;
+  case SettingId::Muted:
+    settings.audioMuted = !settings.audioMuted;
+    break;
+  case SettingId::FastForwardAudio:
+    settings.fastForwardAudio = (settings.fastForwardAudio + 1) % 2;
+    break;
+  case SettingId::Accent:
+    settings.accent = (settings.accent + direction + kAccentCount) %
+                      kAccentCount;
+    break;
+  case SettingId::CaseLighting:
+    if (kThemeRowCount == 1)
+      return false;
+    settings.ledLighting = !settings.ledLighting;
+    break;
+  case SettingId::PromptDevice:
+    settings.promptDevice = static_cast<config::PromptDeviceMode>(
+        (static_cast<int>(settings.promptDevice) + direction + 3) % 3);
+    break;
+  case SettingId::ControllerStyle:
+    settings.controllerStyle = static_cast<config::ControllerStyle>(
+        (static_cast<int>(settings.controllerStyle) + direction + 5) % 5);
+    break;
+  case SettingId::BindingsPlayer:
+    settings.bindingsPlayer = (settings.bindingsPlayer + direction + 2) % 2;
+    break;
+  case SettingId::AnalogDeadZone:
+    settings.input.analogDeadZone =
+        (settings.input.analogDeadZone - 4000 + direction * 1000 + 27000) %
+            27000 +
+        4000;
+    break;
+  default:
+    return false;
   }
+  return true;
 }
 
 void drawSettings(SDL_Renderer *renderer, const AppSettings &settings,

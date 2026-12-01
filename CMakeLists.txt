@@ -243,6 +243,8 @@ endif()
 add_library(runtime-libretro STATIC
   src/runtime/FrameClock.cpp
   src/runtime/libretro/CoreArchive.cpp
+  src/runtime/libretro/CoreCatalog.cpp
+  src/runtime/libretro/CoreManager.cpp
   src/runtime/libretro/CoreDiscovery.cpp
   src/runtime/libretro/CoreInstaller.cpp
   src/runtime/libretro/LibretroCore.cpp
@@ -265,6 +267,7 @@ add_executable(mrg-player
   src/main.cpp
   src/app/Application.cpp
   src/app/LaunchOptions.cpp
+  src/runtime/GameSession.cpp
   src/config/Settings.cpp
   src/i18n/CoreOptionText.cpp
   src/i18n/Localization.cpp
@@ -338,6 +341,18 @@ if(BUILD_TESTING)
     target_link_libraries(game-library-test PRIVATE runtime-libretro SDL2::SDL2)
   endif()
   add_test(NAME game-library COMMAND game-library-test)
+
+  add_executable(game-session-test
+    tests/GameSessionTest.cpp
+    src/config/Settings.cpp
+    src/library/GameLibrary.cpp
+    src/runtime/GameSession.cpp
+    src/runtime/RuntimeRegistry.cpp
+  )
+  target_include_directories(game-session-test PRIVATE src)
+  mrg_configure_target(game-session-test)
+  target_link_libraries(game-session-test PRIVATE runtime-libretro)
+  add_test(NAME game-session COMMAND game-session-test)
 
   add_executable(rom-layout-test
     tests/RomLayoutTest.cpp
@@ -486,6 +501,8 @@ if(BUILD_TESTING)
   target_compile_features(libretro-runtime-test PRIVATE cxx_std_17)
   target_compile_options(libretro-runtime-test PRIVATE ${MRG_WARNING_FLAGS})
   target_link_libraries(libretro-runtime-test PRIVATE runtime-libretro)
+  target_compile_definitions(libretro-runtime-test PRIVATE
+    MRG_TEST_CORE_DOWNLOAD=$<BOOL:${MRG_ENABLE_CORE_DOWNLOAD}>)
   if(ZLIB_FOUND)
     target_compile_definitions(libretro-runtime-test PRIVATE MRG_HAVE_ZLIB=1)
     target_link_libraries(libretro-runtime-test PRIVATE ZLIB::ZLIB)

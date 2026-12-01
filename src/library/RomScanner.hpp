@@ -1,6 +1,9 @@
 #pragma once
 
+#include <optional>
 #include <string>
+
+#include "game/GameKey.hpp"
 #include <vector>
 
 namespace launcher::library {
@@ -15,6 +18,7 @@ struct RomScanSummary {
   int imported = 0;
   int alreadyPresent = 0;
   int failed = 0;
+  std::optional<game::GameKey> lastImported;
 };
 
 // Game files under the folders, in a stable order. Dot entries are skipped,

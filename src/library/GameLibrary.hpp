@@ -2,12 +2,13 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
 
-#include "game/GamePlatform.hpp"
+#include "game/GameKey.hpp"
 #include "runtime/VideoOptions.hpp"
 
 namespace launcher::library {
@@ -20,9 +21,18 @@ struct GameEntry {
   bool favorite = false;
   std::uint64_t playSeconds = 0;
   std::int64_t lastPlayed = 0;
+
+  [[nodiscard]] game::GameKey key() const { return {platform, id}; }
 };
 
 enum class ImportStatus { Imported, AlreadyPresent, Failed };
+
+// A result owns its identity and diagnostic across subsequent library changes.
+struct ImportResult {
+  ImportStatus status = ImportStatus::Failed;
+  std::optional<game::GameKey> key;
+  std::string error;
+};
 
 // The id an import would give this file. Opening a ROM straight from the card
 // reuses it, so the same game keeps one save file, one cover and one play-time
@@ -39,30 +49,26 @@ public:
   explicit GameLibrary(std::string directoryOverride = {});
 
   bool initialize();
-  ImportStatus importGame(const std::string &sourcePath);
-  bool removeGame(std::size_t index);
-  bool setFavorite(std::size_t index, bool favorite);
-  bool setCustomTitle(std::size_t index, std::string title);
-  bool recordPlaySession(const std::string &id, game::GamePlatform platform,
-                         std::uint64_t seconds, std::int64_t lastPlayed);
+  [[nodiscard]] ImportResult importGame(const std::string &sourcePath);
+  bool removeGame(const game::GameKey &key);
+  bool setFavorite(const game::GameKey &key, bool favorite);
+  bool setCustomTitle(const game::GameKey &key, std::string title);
+  bool recordPlaySession(const game::GameKey &key, std::uint64_t seconds,
+                         std::int64_t lastPlayed);
 
   // Per-game video overrides fall back to the global settings when absent.
   [[nodiscard]] bool videoOverride(
-      const std::string &id, game::GamePlatform platform,
-      runtime::VideoOptions &options) const noexcept;
-  bool setVideoOverride(const std::string &id,
-                        game::GamePlatform platform,
+      const game::GameKey &key, runtime::VideoOptions &options) const noexcept;
+  bool setVideoOverride(const game::GameKey &key,
                         const runtime::VideoOptions &options);
-  bool clearVideoOverride(const std::string &id, game::GamePlatform platform);
+  bool clearVideoOverride(const game::GameKey &key);
 
   [[nodiscard]] const std::vector<GameEntry> &entries() const noexcept;
   [[nodiscard]] std::size_t slotCount() const noexcept;
   [[nodiscard]] const std::string &directory() const noexcept;
   [[nodiscard]] std::string_view error() const noexcept;
   [[nodiscard]] int indexOfPath(const std::string &path) const noexcept;
-  [[nodiscard]] int indexOfId(const std::string &id,
-                              game::GamePlatform platform) const noexcept;
-  [[nodiscard]] int lastImportedIndex() const noexcept;
+  [[nodiscard]] int indexOf(const game::GameKey &key) const noexcept;
   // True when this exact file is already indexed and has not changed since it
   // was last checked. A scan uses it to skip a game whose bytes are known: the
   // import would have to read and decompress the whole thing to notice that it
@@ -99,7 +105,6 @@ private:
   std::string error_;
   std::vector<GameEntry> entries_;
   std::unordered_map<std::string, Metadata> metadata_;
-  int lastImportedIndex_ = -1;
 };
 
 } // namespace launcher::library

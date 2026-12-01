@@ -174,7 +174,7 @@ bool LibretroRuntime::load(const library::GameEntry &game, SDL_Renderer *rendere
   }
   romBytes_ = std::move(content.bytes);
   const std::string contentName = content.name;
-  const std::string corePath = findCore(game.platform);
+  const std::string corePath = prepareCore(game.platform);
   if (corePath.empty()) {
     error_ = "No libretro core is installed for " + std::string(game::platformDescriptor(game.platform).displayName);
     romBytes_.clear();

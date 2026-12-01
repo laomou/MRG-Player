@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -30,10 +29,10 @@
 #include "model/Game.hpp"
 #include "platform/BrickLed.hpp"
 #include "platform/RomFilePicker.hpp"
+#include "runtime/GameSession.hpp"
 #include "runtime/IGameRuntime.hpp"
 #include "runtime/RuntimeRegistry.hpp"
-#include "runtime/libretro/CoreDiscovery.hpp"
-#include "runtime/libretro/CoreInstaller.hpp"
+#include "runtime/libretro/CoreManager.hpp"
 #include "util/ImageFile.hpp"
 #include "util/Updater.hpp"
 #include "util/Utf8Path.hpp"
@@ -58,35 +57,6 @@ constexpr bool kCoreDownloadEnabled = true;
 #else
 constexpr bool kCoreDownloadEnabled = false;
 #endif
-
-// One install at a time, run on an SDL thread so a slow network never freezes
-// the launcher; the frame loop polls the flag and joins the thread.
-struct CoreInstallJob {
-  runtime::libretro::CorePackage package;
-  std::string directory;
-  std::atomic<bool> *done = nullptr;
-  bool *ok = nullptr;
-  std::string *message = nullptr;
-};
-
-int runCoreInstall(void *data) {
-  auto *job = static_cast<CoreInstallJob *>(data);
-  const runtime::libretro::InstallOutcome outcome =
-      runtime::libretro::installCore(job->package, job->directory);
-  if (job->ok != nullptr)
-    *job->ok = outcome.ok;
-  if (job->message != nullptr)
-    *job->message = outcome.message;
-  if (job->done != nullptr)
-    job->done->store(true);
-  delete job;
-  return 0;
-}
-
-constexpr game::GamePlatform kInstallerPlatforms[] = {
-    game::GamePlatform::Nes,   game::GamePlatform::Gba,
-    game::GamePlatform::Snes,  game::GamePlatform::GameBoy,
-    game::GamePlatform::Genesis};
 
 // A core library is a few megabytes, so one decimal keeps the installer line
 // readable without the row growing with the download.
@@ -448,7 +418,8 @@ int Application::run(int argc, char **argv) {
                : 0;
   };
   runtime::RuntimeRegistry runtimeRegistry;
-  std::unique_ptr<runtime::IGameRuntime> activeRuntime;
+  library::GameLibrary gameLibrary;
+  runtime::GameSession session(gameLibrary);
 
   // Port 1 takes the preferred pad; port 2 gets the next free pad so two
   // people can play without touching the settings.
@@ -476,41 +447,20 @@ int Application::run(int argc, char **argv) {
       settings.preferredControllerGuid2 = openedControllerGuid(controller2);
   };
   auto syncPlayerControllers = [&] {
-    if (!activeRuntime)
+    if (!session.runtime())
       return;
 #if defined(MRG_PLATFORM_TRIMUI)
     if (brickJoystick != nullptr) {
-      activeRuntime->setPlayerController(
+      session.runtime()->setPlayerController(
           0, SDL_JoystickInstanceID(brickJoystick));
-      activeRuntime->setPlayerController(1, instanceIdOf(controller));
+      session.runtime()->setPlayerController(1, instanceIdOf(controller));
       return;
     }
 #endif
-    activeRuntime->setPlayerController(0, instanceIdOf(controller));
-    activeRuntime->setPlayerController(1, instanceIdOf(controller2));
-  };
-  // A game may carry its own display override, so the effective options are
-  // resolved once into activeVideo and every other path just re-applies them.
-  runtime::VideoOptions activeVideo;
-  auto syncVideoOptions = [&] {
-    if (!activeRuntime)
-      return;
-    activeRuntime->setVideoOptions(activeVideo);
-  };
-  auto syncAudioOptions = [&] {
-    if (!activeRuntime)
-      return;
-    activeRuntime->setMuted(settings.audioMuted);
-    activeRuntime->setFastForwardAudio(settings.fastForwardAudio != 0);
-  };
-  auto syncPlaybackOptions = [&] {
-    if (!activeRuntime)
-      return;
-    activeRuntime->setRewindEnabled(settings.rewind);
-    activeRuntime->setRunaheadFrames(settings.runahead);
+    session.runtime()->setPlayerController(0, instanceIdOf(controller));
+    session.runtime()->setPlayerController(1, instanceIdOf(controller2));
   };
   openSecondController();
-  library::GameLibrary gameLibrary;
   if (!gameLibrary.initialize()) {
     std::fprintf(stderr, "Game library unavailable: %s\n",
                  std::string(gameLibrary.error()).c_str());
@@ -590,13 +540,12 @@ int Application::run(int argc, char **argv) {
   bool smokeSettingsAbout = false;
 #endif
   std::vector<ui::CoreRow> coreRows;
-  std::atomic<bool> coreInstallBusy{false};
-  std::atomic<bool> coreInstallDone{false};
-  bool coreInstallOk = false;
-  std::string coreInstallMessage;
-  SDL_Thread *coreInstallThread = nullptr;
-  int coreInstallRow = 0;
-  bool bindingCapture = false;
+  runtime::libretro::CoreManager coreManager;
+  struct BindingCapture {
+    config::InputAction action;
+    std::size_t player;
+  };
+  std::optional<BindingCapture> bindingCapture;
   // Closing the launcher asks first, the way a console does; 0 keeps the
   // cancel button focused so a stray key never ends the session.
   bool quitConfirm = false;
@@ -651,7 +600,8 @@ int Application::run(int argc, char **argv) {
     clearStateSlots();
     for (int slot = 0; slot < ui::kStateSlotCount; ++slot) {
       const runtime::StateInfo info =
-          activeRuntime ? activeRuntime->stateInfo(slot) : runtime::StateInfo{};
+          session.runtime() ? session.runtime()->stateInfo(slot)
+                            : runtime::StateInfo{};
       stateSlots[static_cast<std::size_t>(slot)].present = info.present;
       stateSlots[static_cast<std::size_t>(slot)].savedAt = info.savedAt;
       stateSlots[static_cast<std::size_t>(slot)].playTime = info.playTime;
@@ -665,28 +615,6 @@ int Application::run(int argc, char **argv) {
       SDL_FreeSurface(surface);
     }
   };
-  std::string activeGameId;
-  std::string activeGameTitle;
-  game::GamePlatform activeGamePlatform = game::GamePlatform::Unknown;
-  auto globalVideoOptions = [&] {
-    runtime::VideoOptions video;
-    video.aspect = static_cast<runtime::AspectMode>(
-        std::clamp(settings.videoAspect, 0, 2));
-    video.integerScale = settings.videoIntegerScale;
-    video.overscan =
-        std::clamp(settings.videoOverscan, 0, runtime::kMaxOverscan);
-    return video;
-  };
-  // A per-game override wins; games without one follow the global settings.
-  auto gameVideoOptions = [&]() {
-    runtime::VideoOptions video = globalVideoOptions();
-    if (!activeGameId.empty())
-      (void)gameLibrary.videoOverride(activeGameId, activeGamePlatform, video);
-    return video;
-  };
-  auto refreshActiveVideo = [&] { activeVideo = gameVideoOptions(); };
-  Uint64 sessionActiveSince = 0;
-  Uint64 sessionAccumulatedMs = 0;
   Uint64 toastUntil = 0;
   std::string toastMessage;
   Uint64 lastAxisMove = 0;
@@ -776,6 +704,27 @@ int Application::run(int argc, char **argv) {
   auto keyboardPrompts = [&] {
     return currentPrompts().source.fromKeyboard();
   };
+  bool settingsKeyboardLayout = keyboardPrompts();
+  auto syncSettingsLayout = [&] {
+    const bool keyboard = keyboardPrompts();
+    if (keyboard != settingsKeyboardLayout) {
+      settingRow = ui::remapSettingRow(settingCategory, settingRow,
+                                       settingsKeyboardLayout, keyboard);
+      settingsKeyboardLayout = keyboard;
+    }
+  };
+  auto currentSetting = [&] {
+    syncSettingsLayout();
+    return ui::settingAt(settingCategory,
+                         coreRefreshFocused ? ui::kSettingsRefreshControlId
+                                            : settingRow,
+                         settingsKeyboardLayout);
+  };
+  auto beginBindingCapture = [&](config::InputAction action) {
+    bindingCapture = BindingCapture{
+        action, static_cast<std::size_t>(
+                    std::clamp(settings.bindingsPlayer, 0, 1))};
+  };
   // Cycling assigns the pad for the port currently being edited, skipping the
   // pad that already belongs to the other player.
   auto cycleController = [&](int direction) {
@@ -798,8 +747,8 @@ int Application::run(int argc, char **argv) {
     const int nextIndex =
         currentIndex < 0 ? (direction > 0 ? 0 : count - 1)
                          : ((currentIndex + direction) % count + count) % count;
-    if (activeRuntime)
-      activeRuntime->releaseInput();
+    if (session.runtime())
+      session.runtime()->releaseInput();
     if (slot != nullptr)
       SDL_GameControllerClose(slot);
     slot = SDL_GameControllerOpen(
@@ -836,23 +785,17 @@ int Application::run(int argc, char **argv) {
 #endif
 
   auto applySetting = [&](int direction) {
-    if (settingCategory == 3 && settingRow == 2)
+    const ui::SettingId id = currentSetting();
+    if (id == ui::SettingId::ActiveController)
       cycleController(direction);
-    else
-      ui::changeSetting(settings, settingCategory, settingRow, direction,
-                        keyboardPrompts());
-    if (settingCategory == 1) {
+    else if (!ui::changeSetting(settings, id, direction))
+      return;
+    syncSettingsLayout();
+    if (id == ui::SettingId::Fullscreen) {
       SDL_SetWindowFullscreen(
           window, settings.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
     }
-    if (activeRuntime) {
-      activeRuntime->setVolume(settings.volume);
-      activeRuntime->setInputBindings(settings.input);
-    }
-    refreshActiveVideo();
-    syncVideoOptions();
-    syncAudioOptions();
-    syncPlaybackOptions();
+    session.applySettings(settings);
     saveSettings(settings);
 #if defined(MRG_PLATFORM_TRIMUI)
     syncCaseLighting();
@@ -869,7 +812,7 @@ int Application::run(int argc, char **argv) {
     if (brickJoystick != nullptr && device == ui::ControlHelpDevice::Controller)
       device = ui::ControlHelpDevice::Brick;
 #endif
-    return ui::gameControlHelp(activeGamePlatform, settings.input, device,
+    return ui::gameControlHelp(session.key().platform, settings.input, device,
                                resolvedControllerStyle(), currentLanguage());
   };
   auto showToast = [&](i18n::TextId id, Uint64 duration = 2800) {
@@ -880,25 +823,20 @@ int Application::run(int argc, char **argv) {
   // an install finishes, and on demand.
   auto refreshCoreRows = [&] {
     coreRows.clear();
-    for (game::GamePlatform platform : kInstallerPlatforms) {
+    for (int row = 0; row < ui::settingRowCount(5, true); ++row) {
+      const auto target = ui::settingCore(ui::settingAt(5, row, true));
+      if (!target)
+        continue;
+      const game::GamePlatform platform = *target;
       ui::CoreRow entry;
+      entry.target = platform;
       entry.platform = std::string(game::platformDescriptor(platform).displayName);
-      const std::vector<std::string> candidates =
-          runtime::libretro::coreCandidates(platform);
-      if (!candidates.empty())
-        entry.core = candidates.front();
-      const std::string installed = runtime::libretro::findCore(platform);
-      entry.installed = !installed.empty();
-      if (entry.installed) {
-        entry.core = paths::toUtf8(paths::fromUtf8(installed).filename());
-        std::error_code sizeError;
-        const std::uintmax_t bytes =
-            std::filesystem::file_size(paths::fromUtf8(installed), sizeError);
-        if (!sizeError && bytes > 0)
-          entry.size = formatCoreSize(bytes);
-      }
-      const bool downloading =
-          coreInstallBusy && coreInstallRow == static_cast<int>(coreRows.size());
+      const auto status = coreManager.inspect(platform);
+      entry.core = status.libraryName;
+      entry.installed = status.installed;
+      if (status.bytes > 0)
+        entry.size = formatCoreSize(status.bytes);
+      const bool downloading = status.installing;
       entry.status = i18n::tr(
           downloading ? i18n::TextId::CoreDownloading
                       : (entry.installed ? i18n::TextId::CoreInstalled
@@ -907,38 +845,15 @@ int Application::run(int argc, char **argv) {
       coreRows.push_back(entry);
     }
   };
-  auto startCoreInstall = [&](int row) {
-    if (coreInstallBusy || row < 0 ||
-        row >= static_cast<int>(std::size(kInstallerPlatforms))) {
+  auto startCoreInstall = [&](game::GamePlatform platform) {
+    if (coreManager.busy())
       return;
-    }
-    if (!kCoreDownloadEnabled) {
-      // The pak already carries every core; say so instead of opening a job
-      // that could only fail at the end of a download.
+    const auto outcome = coreManager.startInstall(platform);
+    if (!outcome.ok) {
+      std::fprintf(stderr, "core install: %s\n", outcome.message.c_str());
       showToast(i18n::TextId::CoreInstallFailedBanner);
       return;
     }
-    const runtime::libretro::CorePackage *chosen = nullptr;
-    for (const runtime::libretro::CorePackage &package :
-         runtime::libretro::corePackages()) {
-      if (package.platform == kInstallerPlatforms[row]) {
-        chosen = &package;
-        break;
-      }
-    }
-    const std::string root = config::dataRoot();
-    if (chosen == nullptr || root.empty()) {
-      showToast(i18n::TextId::CoreInstallFailedBanner);
-      return;
-    }
-    auto *job = new CoreInstallJob{
-        *chosen, paths::toUtf8(paths::fromUtf8(root) / "cores"),
-        &coreInstallDone, &coreInstallOk, &coreInstallMessage};
-    coreInstallBusy = true;
-    coreInstallDone = false;
-    coreInstallRow = row;
-    coreInstallMessage.clear();
-    coreInstallThread = SDL_CreateThread(runCoreInstall, "core-install", job);
     refreshCoreRows();
   };
   // Opening the settings screen always re-reads the installed cores, so the
@@ -949,75 +864,30 @@ int Application::run(int argc, char **argv) {
     settingsRailFocus = true;
     screen = Screen::Settings;
   };
-  auto pauseSessionClock = [&] {
-    if (sessionActiveSince != 0) {
-      sessionAccumulatedMs += SDL_GetTicks64() - sessionActiveSince;
-      sessionActiveSince = 0;
-    }
-  };
-  auto resumeSessionClock = [&] {
-    if (sessionActiveSince == 0)
-      sessionActiveSince = SDL_GetTicks64();
-  };
-  auto recordCurrentSession = [&] {
-    pauseSessionClock();
-    if (!activeGameId.empty()) {
-      const std::uint64_t seconds = sessionAccumulatedMs / 1000;
-      if (!gameLibrary.recordPlaySession(
-              activeGameId, activeGamePlatform, seconds,
-              static_cast<std::int64_t>(std::time(nullptr)))) {
+  auto finishSession = [&] {
+    if (const auto finished = session.finish()) {
+      if (!finished->error.empty())
         std::fprintf(stderr, "Metadata update failed: %s\n",
-                     std::string(gameLibrary.error()).c_str());
-      }
-      const int refreshed =
-          gameLibrary.indexOfId(activeGameId, activeGamePlatform);
+                     finished->error.c_str());
+      const int refreshed = gameLibrary.indexOf(finished->key);
       if (refreshed >= 0)
         selectedGame = refreshed;
     }
-    activeGameId.clear();
-    activeGameTitle.clear();
-    activeGamePlatform = game::GamePlatform::Unknown;
-    sessionAccumulatedMs = 0;
   };
   auto startGame = [&](const library::GameEntry &gameEntry) {
     if (gameEntry.filePath.empty()) {
       showToast(i18n::TextId::ChooseRom);
       return false;
     }
-    if (!runtimeRegistry.supports(gameEntry.platform)) {
-      const std::string message =
-          "No installed runtime supports this game format";
-      std::fprintf(stderr, "%s\n", message.c_str());
-      toastMessage = message;
+    const auto result = session.start(gameEntry, renderer, settings);
+    if (!result.ok) {
+      std::fprintf(stderr, "%s\n", result.error.c_str());
+      toastMessage = result.error;
       toastUntil = SDL_GetTicks64() + 3500;
       return false;
     }
-    std::unique_ptr<runtime::IGameRuntime> nextRuntime =
-        runtimeRegistry.create(gameEntry.platform);
-    if (nextRuntime)
-      nextRuntime->setInputBindings(settings.input);
-    if (!nextRuntime ||
-        !nextRuntime->load(gameEntry, renderer, settings.volume)) {
-      const std::string message =
-          nextRuntime ? std::string(nextRuntime->error())
-                      : "No installed runtime supports this platform";
-      std::fprintf(stderr, "%s\n", message.c_str());
-      toastMessage = message;
-      toastUntil = SDL_GetTicks64() + 3500;
-      return false;
-    }
-    activeRuntime = std::move(nextRuntime);
-    activeGameId = gameEntry.id;
-    activeGameTitle = gameEntry.title;
-    activeGamePlatform = gameEntry.platform;
-    refreshActiveVideo();
-    syncVideoOptions();
-    syncAudioOptions();
-    syncPlaybackOptions();
     syncPlayerControllers();
-    sessionAccumulatedMs = 0;
-    sessionActiveSince = SDL_GetTicks64();
-    gameEntryHintSince = sessionActiveSince;
+    gameEntryHintSince = SDL_GetTicks64();
     gameEntryHintVisible = true;
     gameOrigin = screen == Screen::More       ? Screen::More
                  : screen == Screen::Management ? managementOrigin
@@ -1026,7 +896,7 @@ int Application::run(int argc, char **argv) {
     SDL_SetWindowTitle(
         window, (std::string("MRG Player - ") + gameEntry.title).c_str());
     std::fprintf(stdout, "Loaded %s with %s\n", gameEntry.filePath.c_str(),
-                 std::string(activeRuntime->name()).c_str());
+                 std::string(session.runtime()->name()).c_str());
     return true;
   };
   // The shelf ends on a tile, not on a game: confirming there opens the cover
@@ -1070,19 +940,20 @@ int Application::run(int argc, char **argv) {
     moreCursor = next;
   };
   auto importGame = [&](const std::string &path, bool startAfterImport) {
-    const library::ImportStatus status = gameLibrary.importGame(path);
-    if (status == library::ImportStatus::Failed) {
+    const auto result = gameLibrary.importGame(path);
+    if (result.status == library::ImportStatus::Failed) {
       std::fprintf(stderr, "Game import failed: %s\n",
-                   std::string(gameLibrary.error()).c_str());
+                   result.error.c_str());
       showToast(i18n::TextId::ImportFailed);
       return false;
     }
-    if (gameLibrary.lastImportedIndex() >= 0)
-      selectedGame = gameLibrary.lastImportedIndex();
-    showToast(status == library::ImportStatus::Imported
+    const int importedIndex = result.key ? gameLibrary.indexOf(*result.key) : -1;
+    if (importedIndex >= 0)
+      selectedGame = importedIndex;
+    showToast(result.status == library::ImportStatus::Imported
                   ? i18n::TextId::ImportSuccess
                   : i18n::TextId::AlreadyImported);
-    if (startAfterImport && selectedGame >= 0 &&
+    if (startAfterImport && importedIndex >= 0 &&
         selectedGame < static_cast<int>(gameLibrary.entries().size()))
       return startGame(
           gameLibrary.entries()[static_cast<std::size_t>(selectedGame)]);
@@ -1100,8 +971,11 @@ int Application::run(int argc, char **argv) {
     const library::RomScanSummary scanned =
         library::importGames(directories, gameLibrary);
     if (scanned.imported > 0) {
-      if (gameLibrary.lastImportedIndex() >= 0)
-        selectedGame = gameLibrary.lastImportedIndex();
+      if (scanned.lastImported) {
+        const int index = gameLibrary.indexOf(*scanned.lastImported);
+        if (index >= 0)
+          selectedGame = index;
+      }
       showToast(i18n::TextId::RomFolderImported, 3000);
     } else if (scanned.failed > 0 && scanned.failed == scanned.found) {
       showToast(i18n::TextId::ImportFailed);
@@ -1127,11 +1001,11 @@ int Application::run(int argc, char **argv) {
   };
   // Rebuild the wall's recent order and keep the cursor on one game: the
   // order changes when a game is played, favourited or removed.
-  auto keepMoreCursor = [&](const std::string &id) {
+  auto keepMoreCursor = [&](const game::GameKey &key) {
     moreOrder = ui::recentOrder(gameLibrary);
     moreCursor = 0;
     for (std::size_t i = 0; i < moreOrder.size(); ++i) {
-      if (gameLibrary.entries()[moreOrder[i]].id == id) {
+      if (gameLibrary.entries()[moreOrder[i]].key() == key) {
         moreCursor = static_cast<int>(i);
         break;
       }
@@ -1141,15 +1015,9 @@ int Application::run(int argc, char **argv) {
     moreCursor = std::max(0, moreCursor);
   };
   auto leaveGame = [&] {
-    const std::string finishedId = activeGameId;
-    recordCurrentSession();
+    const game::GameKey finishedKey = session.key();
+    finishSession();
     rewindHeld = false;
-    if (activeRuntime) {
-      activeRuntime->setFastForward(false);
-      activeRuntime->setSlowMotion(false);
-      activeRuntime->stop();
-    }
-    activeRuntime.reset();
     clearStateSlots();
     if (options.directGame) {
       // Started from the desktop's game list: leaving the game goes back to the
@@ -1158,7 +1026,7 @@ int Application::run(int argc, char **argv) {
       return;
     }
     if (gameOrigin == Screen::More) {
-      keepMoreCursor(finishedId);
+      keepMoreCursor(finishedKey);
       screen = Screen::More;
     } else {
       screen = Screen::Home;
@@ -1166,24 +1034,20 @@ int Application::run(int argc, char **argv) {
     SDL_SetWindowTitle(window, "MRG Player");
   };
   auto resumeGame = [&] {
-    if (!activeRuntime)
+    if (!session.runtime())
       return;
-    activeRuntime->setPaused(false);
-    resumeSessionClock();
+    session.setPaused(false);
     pauseFeedback.clear();
     screen = Screen::Game;
   };
   auto enterPause = [&] {
-    if (!activeRuntime)
+    if (!session.runtime())
       return;
-    activeRuntime->setPaused(true);
-    activeRuntime->setFastForward(false);
-    activeRuntime->setSlowMotion(false);
+    session.setPaused(true);
     rewindHeld = false;
 #if defined(MRG_PLATFORM_TRIMUI)
     brickInput.reset();
 #endif
-    pauseSessionClock();
     gameEntryHintVisible = false;
     pauseControlHelp = false;
     controlHelpPage = 0;
@@ -1274,14 +1138,14 @@ int Application::run(int argc, char **argv) {
   // Choosing a platform never downloads anything. The confirm key installs a
   // missing core and shows the details of an installed one, so a stray press on
   // the page cannot cost a multi-megabyte download it already has.
-  auto activateCoreRow = [&](int row) {
-    if (coreInstallBusy || row < 0 ||
-        row >= static_cast<int>(coreRows.size())) {
+  auto activateCore = [&](game::GamePlatform platform) {
+    const auto found = std::find_if(coreRows.begin(), coreRows.end(),
+        [&](const ui::CoreRow &entry) { return entry.target == platform; });
+    if (coreManager.busy() || found == coreRows.end())
       return;
-    }
-    const ui::CoreRow &entry = coreRows[static_cast<std::size_t>(row)];
+    const ui::CoreRow &entry = *found;
     if (!entry.installed) {
-      startCoreInstall(row);
+      startCoreInstall(platform);
       return;
     }
     std::string details = entry.platform + "  " + entry.core;
@@ -1295,6 +1159,7 @@ int Application::run(int argc, char **argv) {
   // keyboard and the pad both drive this one implementation, so the button
   // needs no special case and the two devices cannot drift apart.
   auto currentSettingsControls = [&] {
+    syncSettingsLayout();
     ui::FocusGrid grid =
         ui::settingsControls(settingCategory, keyboardPrompts());
     grid.list(0).focusIndex(settingCategory);
@@ -1343,33 +1208,23 @@ int Application::run(int argc, char **argv) {
   // What enter does on the focused row -- or on the footer's action button,
   // which names exactly this. One implementation, so the two cannot drift.
   auto activateSettingsRow = [&] {
-    if (coreRefreshFocused) {
+    const ui::SettingId id = currentSetting();
+    if (id == ui::SettingId::RefreshCores) {
       refreshCoreRows();
-      return;
-    }
-    if (settingCategory == 5) {
-      activateCoreRow(settingRow);
-      return;
-    }
-    if (settingCategory == 4) {
-      if (settingRow == 1) {
-        // The scan reports through the toast, and the toast belongs to the
-        // shelf, so the player lands where the result is visible.
-        scanRomFolders();
-        screen = Screen::Home;
-        homeFocus = ui::HomeFocus::Cards;
-      }
-      return;
-    }
-    if (settingCategory == 3 && settingRow >= 4 &&
-        settingRow < 4 + static_cast<int>(config::kInputActionCount)) {
-      bindingCapture = true;
-      return;
-    }
-    if (settingCategory == 7)
+    } else if (const auto platform = ui::settingCore(id)) {
+      activateCore(*platform);
+    } else if (id == ui::SettingId::ScanRoms) {
+      // The scan reports through the shelf's toast.
+      scanRomFolders();
+      screen = Screen::Home;
+      homeFocus = ui::HomeFocus::Cards;
+    } else if (const auto action = ui::settingBinding(id)) {
+      beginBindingCapture(*action);
+    } else if (id == ui::SettingId::CheckForUpdates) {
       triggerUpdate();
-    else
+    } else {
       applySetting(1);
+    }
   };
   auto settingsFooter = [&] {
     return ui::settingsFooterHints(settingCategory, settingRow, coreRows,
@@ -1379,7 +1234,7 @@ int Application::run(int argc, char **argv) {
   auto settingsNavigate = [&](SettingsNav nav) {
     ui::FocusGrid grid = currentSettingsControls();
     if (nav == SettingsNav::Cancel) {
-      bindingCapture = false;
+      bindingCapture.reset();
       if (grid.listIndex() == 0) {
         screen = Screen::Home;
         return;
@@ -1417,12 +1272,12 @@ int Application::run(int argc, char **argv) {
   // F1 and F2 reach us as stick clicks, and the panel has no sticks, so the
   // two function keys save and reload the running game from the current slot.
   auto quickState = [&](bool save) {
-    if (!activeRuntime)
+    if (!session.runtime())
       return;
     std::string stateError;
     const runtime::StateStatus status =
-        save ? activeRuntime->saveState(stateSlot, stateError)
-             : activeRuntime->loadState(stateSlot, stateError);
+        save ? session.runtime()->saveState(stateSlot, stateError)
+             : session.runtime()->loadState(stateSlot, stateError);
     if (status == runtime::StateStatus::Saved) {
       refreshStateSlots();
       showBanner(i18n::tr(i18n::TextId::StateSaved, currentLanguage()));
@@ -1454,8 +1309,8 @@ int Application::run(int argc, char **argv) {
 #if defined(MRG_PLATFORM_TRIMUI)
   auto adjustVolume = [&](int direction) {
     settings.volume = std::clamp(settings.volume + direction * 10, 0, 100);
-    if (activeRuntime)
-      activeRuntime->setVolume(settings.volume);
+    if (session.runtime())
+      session.runtime()->setVolume(settings.volume);
     saveSettings(settings);
     showBanner(std::string(i18n::tr(i18n::TextId::MasterVolume,
                                     currentLanguage())) +
@@ -1465,7 +1320,8 @@ int Application::run(int argc, char **argv) {
   auto toggleMute = [&] {
     settings.audioMuted = !settings.audioMuted;
     saveSettings(settings);
-    syncAudioOptions();
+    if (session.runtime())
+      session.runtime()->setMuted(settings.audioMuted);
     showBanner(
         std::string(i18n::tr(i18n::TextId::Mute, currentLanguage())) + ": " +
         i18n::tr(settings.audioMuted ? i18n::TextId::On : i18n::TextId::Off,
@@ -1482,28 +1338,26 @@ int Application::run(int argc, char **argv) {
   auto openPauseVideoPanel = [&] {
     pauseVideoPanel = true;
     pauseVideoRow = 0;
-    pauseVideo.aspect = static_cast<int>(activeVideo.aspect);
-    pauseVideo.integerScale = activeVideo.integerScale;
-    pauseVideo.overscan = activeVideo.overscan;
+    pauseVideo.aspect = static_cast<int>(session.video().aspect);
+    pauseVideo.integerScale = session.video().integerScale;
+    pauseVideo.overscan = session.video().overscan;
     runtime::VideoOptions probe;
     pauseVideo.overrideEnabled =
-        !activeGameId.empty() &&
-        gameLibrary.videoOverride(activeGameId, activeGamePlatform, probe);
+        !session.key().id.empty() &&
+        gameLibrary.videoOverride(session.key(), probe);
   };
   // Edits preview on the running picture; leaving the panel without an
   // override restores whatever the game used before.
   auto closePauseVideoPanel = [&] {
     pauseVideoPanel = false;
     if (!pauseVideo.overrideEnabled) {
-      activeVideo = gameVideoOptions();
-      syncVideoOptions();
+      session.applySettings(settings);
     }
   };
   auto commitPauseVideo = [&] {
-    if (activeGameId.empty() || !pauseVideo.overrideEnabled)
+    if (session.key().id.empty() || !pauseVideo.overrideEnabled)
       return;
-    if (!gameLibrary.setVideoOverride(activeGameId, activeGamePlatform,
-                                      pauseVideoOptions())) {
+    if (!gameLibrary.setVideoOverride(session.key(), pauseVideoOptions())) {
       std::fprintf(stderr, "Display override failed: %s\n",
                    std::string(gameLibrary.error()).c_str());
     }
@@ -1511,19 +1365,17 @@ int Application::run(int argc, char **argv) {
   auto togglePauseVideoOverride = [&] {
     if (pauseVideo.overrideEnabled) {
       pauseVideo.overrideEnabled = false;
-      if (!activeGameId.empty())
-        (void)gameLibrary.clearVideoOverride(activeGameId, activeGamePlatform);
-      activeVideo = globalVideoOptions();
-      pauseVideo.aspect = static_cast<int>(activeVideo.aspect);
-      pauseVideo.integerScale = activeVideo.integerScale;
-      pauseVideo.overscan = activeVideo.overscan;
-      syncVideoOptions();
+      if (!session.key().id.empty())
+        (void)gameLibrary.clearVideoOverride(session.key());
+      session.applySettings(settings);
+      pauseVideo.aspect = static_cast<int>(session.video().aspect);
+      pauseVideo.integerScale = session.video().integerScale;
+      pauseVideo.overscan = session.video().overscan;
       return;
     }
     pauseVideo.overrideEnabled = true;
     commitPauseVideo();
-    activeVideo = pauseVideoOptions();
-    syncVideoOptions();
+    session.previewVideo(pauseVideoOptions());
   };
   auto adjustPauseVideo = [&](int row, int direction) {
     if (row == 0) {
@@ -1537,8 +1389,7 @@ int Application::run(int argc, char **argv) {
       togglePauseVideoOverride();
       return;
     }
-    activeVideo = pauseVideoOptions();
-    syncVideoOptions();
+    session.previewVideo(pauseVideoOptions());
     commitPauseVideo();
   };
   auto activatePauseVideoRow = [&] {
@@ -1549,7 +1400,7 @@ int Application::run(int argc, char **argv) {
   };
   auto coreOptionList = [&]() -> const runtime::CoreOptionList & {
     static const runtime::CoreOptionList empty;
-    return activeRuntime ? activeRuntime->coreOptions() : empty;
+    return session.runtime() ? session.runtime()->coreOptions() : empty;
   };
   auto clampCoreOptionScroll = [&] {
     const int total = static_cast<int>(coreOptionList().size());
@@ -1580,9 +1431,9 @@ int Application::run(int argc, char **argv) {
   // Changing a value tells the core through the environment callback; the
   // runtime persists it and flags the next GET_VARIABLE_UPDATE.
   auto changePauseCoreOption = [&](int direction) {
-    if (!activeRuntime)
+    if (!session.runtime())
       return;
-    const auto &options = activeRuntime->coreOptions();
+    const auto &options = session.runtime()->coreOptions();
     if (options.empty())
       return;
     const int index = std::clamp(pauseCoreOptionCursor, 0,
@@ -1594,7 +1445,7 @@ int Application::run(int argc, char **argv) {
     const int count = static_cast<int>(option.values.size());
     const int selected =
         (static_cast<int>(option.selected) + direction + count) % count;
-    if (!activeRuntime->setCoreOption(
+    if (!session.runtime()->setCoreOption(
             option.key,
             option.values[static_cast<std::size_t>(selected)].value)) {
       std::fprintf(stderr, "Core option %s refused a new value\n",
@@ -1602,19 +1453,19 @@ int Application::run(int argc, char **argv) {
     }
   };
   auto resetPauseCoreOptions = [&] {
-    if (activeRuntime)
-      activeRuntime->resetCoreOptions();
+    if (session.runtime())
+      session.runtime()->resetCoreOptions();
   };
   auto executePauseAction = [&] {
-    if (!activeRuntime)
+    if (!session.runtime())
       return;
     if (pauseAction == 0) {
       resumeGame();
       return;
     }
     if (pauseAction == 3) {
-      activeRuntime->setFastForward(false);
-      activeRuntime->reset();
+      session.runtime()->setFastForward(false);
+      session.runtime()->reset();
       resumeGame();
       return;
     }
@@ -1637,8 +1488,8 @@ int Application::run(int argc, char **argv) {
     }
     std::string stateError;
     const runtime::StateStatus status =
-        pauseAction == 1 ? activeRuntime->saveState(stateSlot, stateError)
-                         : activeRuntime->loadState(stateSlot, stateError);
+        pauseAction == 1 ? session.runtime()->saveState(stateSlot, stateError)
+                         : session.runtime()->loadState(stateSlot, stateError);
     if (status == runtime::StateStatus::Saved) {
       refreshStateSlots();
       showPauseFeedback(i18n::TextId::StateSaved);
@@ -1689,14 +1540,14 @@ int Application::run(int argc, char **argv) {
       screen = Screen::Home;
       return;
     }
-    std::string keepId;
+    game::GameKey keepKey;
     if (!moreOrder.empty() && moreCursor >= 0 &&
         moreCursor < static_cast<int>(moreOrder.size())) {
-      keepId = gameLibrary
+      keepKey = gameLibrary
                    .entries()[moreOrder[static_cast<std::size_t>(moreCursor)]]
-                   .id;
+                   .key();
     }
-    keepMoreCursor(keepId);
+    keepMoreCursor(keepKey);
     screen = Screen::More;
   };
   // The wall's options button opens the same drawer the shelf has, and the
@@ -1759,13 +1610,12 @@ int Application::run(int argc, char **argv) {
         break;
       const library::GameEntry entry =
           gameLibrary.entries()[static_cast<std::size_t>(selectedGame)];
-      if (!gameLibrary.setFavorite(static_cast<std::size_t>(selectedGame),
-                                   !entry.favorite)) {
+      if (!gameLibrary.setFavorite(entry.key(), !entry.favorite)) {
         std::fprintf(stderr, "Favorite update failed: %s\n",
                      std::string(gameLibrary.error()).c_str());
         break;
       }
-      selectedGame = gameLibrary.indexOfId(entry.id, entry.platform);
+      selectedGame = gameLibrary.indexOf(entry.key());
       if (selectedGame < 0) {
         leaveManagement();
         break;
@@ -1793,7 +1643,9 @@ int Application::run(int argc, char **argv) {
     }
     if (managementDialog == ui::ManagementDialog::ConfirmRemoveRom) {
       const int removedIndex = selectedGame;
-      if (gameLibrary.removeGame(static_cast<std::size_t>(selectedGame))) {
+      const auto key =
+          gameLibrary.entries()[static_cast<std::size_t>(selectedGame)].key();
+      if (gameLibrary.removeGame(key)) {
         const int remaining = static_cast<int>(gameLibrary.entries().size());
         selectedGame =
             remaining > 0 ? std::clamp(removedIndex, 0, remaining - 1) : 0;
@@ -1842,16 +1694,16 @@ int Application::run(int argc, char **argv) {
         paths::toUtf8(paths::fromUtf8(options.romPath).stem()), "Smoke Test",
         options.romPath, game::detectPlatform(options.romPath)};
     startupRomFailed = !startGame(smokeGame);
-    if (!startupRomFailed && options.smokePause && activeRuntime) {
+    if (!startupRomFailed && options.smokePause && session.runtime()) {
       for (int frame = 0; frame < 4; ++frame) {
         SDL_Delay(18);
-        activeRuntime->update();
+        session.runtime()->update();
       }
       std::string stateError;
       const runtime::StateStatus saved =
-          activeRuntime->saveState(0, stateError);
+          session.runtime()->saveState(0, stateError);
       const runtime::StateStatus loaded =
-          activeRuntime->loadState(0, stateError);
+          session.runtime()->loadState(0, stateError);
       if (saved != runtime::StateStatus::Saved ||
           loaded != runtime::StateStatus::Loaded) {
         std::fprintf(stderr, "Save-state smoke failed: %s\n",
@@ -1861,41 +1713,41 @@ int Application::run(int argc, char **argv) {
       } else {
         // Exercise fast-forward, the reset button and a cold power cycle so a
         // broken path fails the smoke run instead of shipping silently.
-        activeRuntime->setFastForward(true);
+        session.runtime()->setFastForward(true);
         // Run part of the fast-forward stretch with the audible policy so both
         // branches of the audio handling are exercised.
-        activeRuntime->setFastForwardAudio(true);
+        session.runtime()->setFastForwardAudio(true);
         for (int frame = 0; frame < 4; ++frame) {
           SDL_Delay(6);
-          activeRuntime->update();
+          session.runtime()->update();
         }
-        activeRuntime->setFastForwardAudio(false);
-        activeRuntime->setFastForward(false);
-        activeRuntime->reset();
-        activeRuntime->powerCycle();
+        session.runtime()->setFastForwardAudio(false);
+        session.runtime()->setFastForward(false);
+        session.runtime()->reset();
+        session.runtime()->powerCycle();
         for (int frame = 0; frame < 2; ++frame) {
           SDL_Delay(18);
-          activeRuntime->update();
+          session.runtime()->update();
         }
-        if (!activeRuntime->error().empty()) {
+        if (!session.runtime()->error().empty()) {
           std::fprintf(stderr, "Reset/power-cycle smoke failed: %s\n",
-                       std::string(activeRuntime->error()).c_str());
+                       std::string(session.runtime()->error()).c_str());
           startupRomFailed = true;
           running = false;
         } else {
           // Pause features: one-frame stepping, slow motion, and the slot
           // metadata the pause card reads back.
-          activeRuntime->setSlowMotion(true);
-          activeRuntime->update();
-          activeRuntime->setSlowMotion(false);
-          activeRuntime->stepFrame();
-          activeRuntime->stepFrame();
+          session.runtime()->setSlowMotion(true);
+          session.runtime()->update();
+          session.runtime()->setSlowMotion(false);
+          session.runtime()->stepFrame();
+          session.runtime()->stepFrame();
           // Mute hotkey: flip it on and straight back off so the saved setting
           // survives, while the banner below still proves the path ran.
           toggleMute();
           toggleMute();
           enterPause();
-          const runtime::StateInfo info = activeRuntime->stateInfo(0);
+          const runtime::StateInfo info = session.runtime()->stateInfo(0);
           if (!info.present || info.thumbnailPath.empty()) {
             std::fprintf(stderr, "State metadata smoke failed\n");
             startupRomFailed = true;
@@ -2013,17 +1865,13 @@ int Application::run(int argc, char **argv) {
   };
 
   while (running) {
+    syncSettingsLayout();
     bool menuDirty = false;
-    if (coreInstallDone.exchange(false)) {
-      if (coreInstallThread != nullptr) {
-        SDL_WaitThread(coreInstallThread, nullptr);
-        coreInstallThread = nullptr;
-      }
-      coreInstallBusy = false;
-      if (!coreInstallOk)
-        std::fprintf(stderr, "core install: %s\n", coreInstallMessage.c_str());
-      showBanner(i18n::tr(coreInstallOk ? i18n::TextId::CoreInstalledBanner
-                                        : i18n::TextId::CoreInstallFailedBanner,
+    if (const auto outcome = coreManager.poll()) {
+      if (!outcome->ok)
+        std::fprintf(stderr, "core install: %s\n", outcome->message.c_str());
+      showBanner(i18n::tr(outcome->ok ? i18n::TextId::CoreInstalledBanner
+                                    : i18n::TextId::CoreInstallFailedBanner,
                           currentLanguage()),
                  3000);
       refreshCoreRows();
@@ -2092,6 +1940,8 @@ int Application::run(int argc, char **argv) {
         lastInputDevice = config::InputDeviceKind::Controller;
       }
 
+      syncSettingsLayout();
+
       if (event.type == SDL_QUIT) {
         if (quitConfirm) {
           running = false;
@@ -2141,16 +1991,16 @@ int Application::run(int argc, char **argv) {
             instanceIdOf(controller) == event.cdevice.which) {
           SDL_GameControllerClose(controller);
           controller = nullptr;
-          if (activeRuntime)
-            activeRuntime->releaseInput();
+          if (session.runtime())
+            session.runtime()->releaseInput();
           controller =
               openPreferredController(settings.preferredControllerGuid);
         } else if (controller2 != nullptr &&
                    instanceIdOf(controller2) == event.cdevice.which) {
           SDL_GameControllerClose(controller2);
           controller2 = nullptr;
-          if (activeRuntime)
-            activeRuntime->releaseInput();
+          if (session.runtime())
+            session.runtime()->releaseInput();
           openSecondController();
         }
         syncPlayerControllers();
@@ -2173,8 +2023,8 @@ int Application::run(int argc, char **argv) {
           SDL_JoystickClose(brickJoystick);
           brickJoystick = nullptr;
           brickInput.reset();
-          if (activeRuntime)
-            activeRuntime->releaseInput();
+          if (session.runtime())
+            session.runtime()->releaseInput();
           brickJoystick = openBrickJoystick();
           syncPlayerControllers();
         }
@@ -2184,8 +2034,8 @@ int Application::run(int argc, char **argv) {
 
       if (event.type == SDL_WINDOWEVENT &&
           event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
-        if (activeRuntime)
-          activeRuntime->releaseInput();
+        if (session.runtime())
+          session.runtime()->releaseInput();
       }
 
       // The quit dialog is modal: it takes every event from every device, and
@@ -2196,10 +2046,10 @@ int Application::run(int argc, char **argv) {
         // The dialog owns the presses, but releases still belong to the game:
         // a button held when the dialog opened must not stay pressed after it
         // closes, and the game keeps running underneath the dialog.
-        if (activeRuntime && (event.type == SDL_KEYUP ||
+        if (session.runtime() && (event.type == SDL_KEYUP ||
                               event.type == SDL_CONTROLLERBUTTONUP ||
                               event.type == SDL_CONTROLLERAXISMOTION)) {
-          activeRuntime->handleEvent(event);
+          session.runtime()->handleEvent(event);
         }
         if (event.type == SDL_KEYDOWN && event.key.repeat == 0) {
           const SDL_Keycode key = event.key.keysym.sym;
@@ -2258,34 +2108,35 @@ int Application::run(int argc, char **argv) {
       }
 
       if (screen == Screen::Settings && bindingCapture) {
-        const std::size_t player =
-            static_cast<std::size_t>(std::clamp(settings.bindingsPlayer, 0, 1));
+        const std::size_t player = bindingCapture->player;
+        const std::size_t index =
+            static_cast<std::size_t>(bindingCapture->action);
         if (event.type == SDL_KEYDOWN && event.key.repeat == 0) {
           const bool escape = event.key.keysym.sym == SDLK_ESCAPE;
           // Player 1 is the port with a keyboard; on player 2's page a key has
           // nothing to bind, so the capture waits for a pad button instead.
           if (player == 0 && !escape) {
-            const std::size_t index = static_cast<std::size_t>(settingRow - 4);
             config::keyboardBindings(settings.input, player)[index] =
                 event.key.keysym.sym;
             saveSettings(settings);
-            if (activeRuntime)
-              activeRuntime->setInputBindings(settings.input);
+            if (session.runtime())
+              session.runtime()->setInputBindings(settings.input);
           }
           if (player == 0 || escape)
-            bindingCapture = false;
+            bindingCapture.reset();
           continue;
         }
         if (event.type == SDL_CONTROLLERBUTTONDOWN) {
-          const std::size_t index = static_cast<std::size_t>(settingRow - 4);
           config::controllerBindings(settings.input, player)[index] =
               static_cast<SDL_GameControllerButton>(event.cbutton.button);
           saveSettings(settings);
-          if (activeRuntime)
-            activeRuntime->setInputBindings(settings.input);
-          bindingCapture = false;
+          if (session.runtime())
+            session.runtime()->setInputBindings(settings.input);
+          bindingCapture.reset();
           continue;
         }
+        // A pending capture owns input; pointer movement cannot retarget it.
+        continue;
       }
 
       if (event.type == SDL_KEYDOWN && event.key.repeat == 0 &&
@@ -2319,16 +2170,16 @@ int Application::run(int argc, char **argv) {
             event.key.keysym.sym == SDLK_TAB) {
           if (event.type == SDL_KEYDOWN && event.key.repeat != 0)
             continue;
-          if (activeRuntime)
-            activeRuntime->setFastForward(event.type == SDL_KEYDOWN);
+          if (session.runtime())
+            session.runtime()->setFastForward(event.type == SDL_KEYDOWN);
           continue;
         }
         if ((event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) &&
             event.key.keysym.sym == SDLK_LSHIFT) {
           if (event.type == SDL_KEYDOWN && event.key.repeat != 0)
             continue;
-          if (activeRuntime)
-            activeRuntime->setSlowMotion(event.type == SDL_KEYDOWN);
+          if (session.runtime())
+            session.runtime()->setSlowMotion(event.type == SDL_KEYDOWN);
           continue;
         }
         if ((event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) &&
@@ -2347,11 +2198,11 @@ int Application::run(int argc, char **argv) {
 #if defined(MRG_PLATFORM_TRIMUI)
         } else if (fromBrick && input::brickMenuPressed(event)) {
           enterPause();
-        } else if (fromBrick && activeRuntime) {
-          activeRuntime->handleRawJoystickEvent(event);
+        } else if (fromBrick && session.runtime()) {
+          session.runtime()->handleRawJoystickEvent(event);
 #endif
-        } else if (activeRuntime) {
-          activeRuntime->handleEvent(event);
+        } else if (session.runtime()) {
+          session.runtime()->handleEvent(event);
         }
         continue;
       }
@@ -2487,15 +2338,15 @@ int Application::run(int argc, char **argv) {
           else if (key == SDLK_RIGHT)
             stateSlot = (stateSlot + 1) % ui::kStateSlotCount;
           else if (key == SDLK_PERIOD) {
-            if (activeRuntime)
-              activeRuntime->stepFrame();
+            if (session.runtime())
+              session.runtime()->stepFrame();
           } else if (key == SDLK_RETURN || key == SDLK_SPACE)
             executePauseAction();
         } else if (event.type == SDL_CONTROLLERBUTTONDOWN) {
           const Uint8 button = event.cbutton.button;
           if (button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) {
-            if (activeRuntime)
-              activeRuntime->stepFrame();
+            if (session.runtime())
+              session.runtime()->stepFrame();
             continue;
           }
           if (button == SDL_CONTROLLER_BUTTON_B ||
@@ -2631,8 +2482,8 @@ int Application::run(int argc, char **argv) {
         } else if (screen == Screen::Settings) {
           if (key == SDLK_r && settingCategory == 3 && !settingsRailFocus) {
             settings.input = config::defaultInputBindings();
-            if (activeRuntime)
-              activeRuntime->setInputBindings(settings.input);
+            if (session.runtime())
+              session.runtime()->setInputBindings(settings.input);
             saveSettings(settings);
           } else if (key == SDLK_r && settingCategory == 5 &&
                      !settingsRailFocus) {
@@ -2784,16 +2635,12 @@ int Application::run(int argc, char **argv) {
             settingRow = clickedRow;
             coreRefreshFocused = false;
             settingsRailFocus = false;
-            if (settingCategory == 3 && settingRow >= 4 &&
-                settingRow < 4 + static_cast<int>(config::kInputActionCount)) {
-              bindingCapture = true;
-            } else if (settingCategory == 5) {
-              // A single click only moves the cursor: the list never starts a
-              // download behind the player's back.
+            if (ui::settingCore(currentSetting())) {
+              // Selecting a core never starts a download behind the player.
               if (event.button.clicks >= 2)
-                activateCoreRow(clickedRow);
+                activateSettingsRow();
             } else {
-              applySetting(1);
+              activateSettingsRow();
             }
           }
         }
@@ -2914,8 +2761,8 @@ int Application::run(int argc, char **argv) {
           } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_Y &&
                      settingCategory == 3 && !settingsRailFocus) {
             settings.input = config::defaultInputBindings();
-            if (activeRuntime)
-              activeRuntime->setInputBindings(settings.input);
+            if (session.runtime())
+              session.runtime()->setInputBindings(settings.input);
             saveSettings(settings);
           }
         } else if (managementDialog == ui::ManagementDialog::Menu) {
@@ -2979,6 +2826,8 @@ int Application::run(int argc, char **argv) {
         break;
       }
     }
+
+    syncSettingsLayout();
 
     // Everything the tilt produced has been handled above; a stick that is still
     // held keeps stepping the menu here, because no further axis event arrives.
@@ -3129,14 +2978,14 @@ int Application::run(int argc, char **argv) {
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderClear(renderer);
     if (screen == Screen::Game) {
-      if (activeRuntime) {
+      if (session.runtime()) {
         // Holding the rewind key stops the clock and walks the snapshots
         // backwards; releasing it resumes from the restored point in time.
         if (rewindHeld)
-          (void)activeRuntime->rewindStep();
+          (void)session.runtime()->rewindStep();
         else
-          activeRuntime->update();
-        activeRuntime->render(renderer);
+          session.runtime()->update();
+        session.runtime()->render(renderer);
         if (gameEntryHintVisible) {
           const Uint64 elapsed = SDL_GetTicks64() - gameEntryHintSince;
           if (ui::gameEntryHintOpacity(elapsed) <= 0)
@@ -3147,8 +2996,8 @@ int Application::run(int argc, char **argv) {
         }
       }
     } else if (screen == Screen::Pause) {
-      if (activeRuntime) {
-        activeRuntime->render(renderer);
+      if (session.runtime()) {
+        session.runtime()->render(renderer);
         const SDL_Color accent = ui::accentColor(settings.accent);
         if (pauseControlHelp) {
           ui::drawControlHelp(renderer, currentControlHelp(), controlHelpPage,
@@ -3156,13 +3005,13 @@ int Application::run(int argc, char **argv) {
         } else if (pauseCoreOptionsPanel) {
           ui::drawPauseCoreOptionsPanel(renderer, pauseCoreOptionCursor,
                                         pauseCoreOptionScroll,
-                                        activeRuntime->coreOptions(),
+                                        session.runtime()->coreOptions(),
                                         currentLanguage(), accent);
         } else if (pauseVideoPanel) {
           ui::drawPauseVideoPanel(renderer, pauseVideoRow, pauseVideo,
                                   currentLanguage(), accent);
         } else {
-          ui::drawPauseMenu(renderer, activeGameTitle, options.directGame,
+          ui::drawPauseMenu(renderer, session.title(), options.directGame,
                             pauseAction, stateSlot, stateSlots, pauseFeedback,
                             pauseFeedbackUntil, currentLanguage(), prompts,
                             accent);
@@ -3180,7 +3029,7 @@ int Application::run(int argc, char **argv) {
                         ui::accentColor(settings.accent), &coverCache);
     } else if (screen == Screen::Settings) {
       ui::drawSettings(renderer, settings, settingCategory, settingRow,
-                       bindingCapture, activeControllerName(),
+                       bindingCapture.has_value(), activeControllerName(),
                        resolvedControllerStyle(), coreRows, prompts,
                        settingsRailFocus, focusOpacity, coreRefreshFocused);
     } else if (selectedEntryAvailable()) {
@@ -3394,14 +3243,8 @@ int Application::run(int argc, char **argv) {
     }
   }
 
-  if (coreInstallThread != nullptr) {
-    SDL_WaitThread(coreInstallThread, nullptr);
-    coreInstallThread = nullptr;
-  }
-  if (activeRuntime) {
-    recordCurrentSession();
-    activeRuntime->stop();
-  }
+  coreManager.finishInstall();
+  finishSession();
   if (settings.rememberSelection)
     settings.selectedGame = selectedGame;
   if (options.languageOverride < 0)

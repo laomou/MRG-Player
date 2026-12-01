@@ -24,6 +24,7 @@
 #include "runtime/RuntimeRegistry.hpp"
 #include "runtime/libretro/CoreDiscovery.hpp"
 #include "runtime/libretro/CoreInstaller.hpp"
+#include "runtime/libretro/CoreManager.hpp"
 #include "runtime/libretro/LibretroRuntime.hpp"
 #include "util/ImageFile.hpp"
 #include "util/Utf8Path.hpp"
@@ -319,7 +320,7 @@ int main(int, char **) {
          "an undeclared option is accepted");
   const fs::path optionFile =
       fs::path(launcher::config::dataSubdirectory("core-options", "")) /
-      (fs::path(launcher::runtime::libretro::findCore(game.platform))
+      (fs::path(launcher::runtime::libretro::prepareCore(game.platform))
            .stem()
            .string() +
        ".tsv");
@@ -634,8 +635,25 @@ int main(int, char **) {
 
   // Without a core the same platform must fail with a message a player can act
   // on instead of a crash.
+  launcher::runtime::libretro::CoreManager manager;
+  expect(!manager.busy() && !manager.poll() && !manager.finishInstall(),
+         "an idle core manager has pending work");
+  expect(!manager.startInstall(launcher::game::GamePlatform::Unknown).ok &&
+             !manager.busy(),
+         "an unsupported platform left a pending install");
+  const auto installedStatus = manager.inspect(launcher::game::GamePlatform::Gba);
+  expect(installedStatus.installed && installedStatus.bytes > 0 &&
+             !installedStatus.installing,
+         "core manager did not inspect the installed stub");
   const std::string previousSaves = rotateDirectory("MRG_CORES_DIR");
-  expect(launcher::runtime::libretro::findCore(launcher::game::GamePlatform::Gba).empty(),
+  expect(!manager.inspect(launcher::game::GamePlatform::Gba).installed,
+         "core manager found a core in an empty directory");
+#if !MRG_TEST_CORE_DOWNLOAD
+  expect(!manager.startInstall(launcher::game::GamePlatform::Gba).ok &&
+             !manager.busy(),
+         "a disabled downloader accepted an install");
+#endif
+  expect(launcher::runtime::libretro::prepareCore(launcher::game::GamePlatform::Gba).empty(),
          "a core was found in an empty directory");
   std::unique_ptr<launcher::runtime::IGameRuntime> missing = registry.create(launcher::game::GamePlatform::Gba);
   expect(missing != nullptr, "the runtime is created without a core");
@@ -645,13 +663,13 @@ int main(int, char **) {
            "the missing core error is not descriptive");
   }
   restoreDirectory("MRG_CORES_DIR", previousSaves);
-  expect(!launcher::runtime::libretro::findCore(launcher::game::GamePlatform::Gba).empty(),
+  expect(!launcher::runtime::libretro::prepareCore(launcher::game::GamePlatform::Gba).empty(),
          "the installed core is not found again");
 
 #if defined(MRG_HAVE_ZLIB)
   // Cores downloaded from the libretro buildbot arrive as .so.zip, so discovery
   // has to unpack one into the data directory and reuse it afterwards.
-  const std::string installedCore = launcher::runtime::libretro::findCore(launcher::game::GamePlatform::Gba);
+  const std::string installedCore = launcher::runtime::libretro::prepareCore(launcher::game::GamePlatform::Gba);
   std::vector<std::uint8_t> coreBytes;
   expect(readAll(installedCore, coreBytes), "cannot read the installed stub core");
   const std::string coreFileName = fs::path(installedCore).filename().string();
@@ -662,11 +680,18 @@ int main(int, char **) {
   expect(writeZip(storedCores / (coreFileName + ".zip"), {{coreFileName, coreBytes, false}}),
          "cannot write a stored zip");
   setTestEnvironment("MRG_CORES_DIR", storedCores, 1);
-  const std::string unpacked = launcher::runtime::libretro::findCore(launcher::game::GamePlatform::Gba);
+  const fs::path unpackDirectory =
+      fs::path(launcher::config::dataRoot()) / "cores" / "unpacked";
+  expect(!fs::exists(unpackDirectory), "archive fixture was already unpacked");
+  const auto archived = manager.inspect(launcher::game::GamePlatform::Gba);
+  expect(archived.installed && archived.libraryName == coreFileName,
+         "core manager did not report the archived library");
+  expect(!fs::exists(unpackDirectory), "inspection extracted a core archive");
+  const std::string unpacked = launcher::runtime::libretro::prepareCore(launcher::game::GamePlatform::Gba);
   expect(!unpacked.empty(), "a zipped core is not discovered");
   expect(fs::path(unpacked).filename().string() == coreFileName, "the unpacked core keeps its name");
   expect(unpacked.find("unpacked") != std::string::npos, "the core is not unpacked into the data directory");
-  expect(launcher::runtime::libretro::findCore(launcher::game::GamePlatform::Gba) == unpacked,
+  expect(launcher::runtime::libretro::prepareCore(launcher::game::GamePlatform::Gba) == unpacked,
          "an already unpacked core is not reused");
   std::unique_ptr<launcher::runtime::IGameRuntime> unpackedRuntime = registry.create(launcher::game::GamePlatform::Gba);
   expect(unpackedRuntime != nullptr, "a runtime cannot be created from a zipped core");
@@ -686,7 +711,7 @@ int main(int, char **) {
          "cannot write a deflated zip");
   fs::remove(unpacked, zipError);
   setTestEnvironment("MRG_CORES_DIR", deflatedCores, 1);
-  const std::string inflated = launcher::runtime::libretro::findCore(launcher::game::GamePlatform::Gba);
+  const std::string inflated = launcher::runtime::libretro::prepareCore(launcher::game::GamePlatform::Gba);
   expect(!inflated.empty(), "a deflated core is not unpacked");
   std::vector<std::uint8_t> inflatedBytes;
   expect(readAll(inflated, inflatedBytes) && inflatedBytes == coreBytes,
@@ -700,7 +725,7 @@ int main(int, char **) {
     bogus << "not a zip archive";
   }
   setTestEnvironment("MRG_CORES_DIR", corruptCores, 1);
-  expect(launcher::runtime::libretro::findCore(launcher::game::GamePlatform::Gba).empty(),
+  expect(launcher::runtime::libretro::prepareCore(launcher::game::GamePlatform::Gba).empty(),
          "a corrupt archive is accepted as a core");
 
   // Removal deletes the library itself, so the platform reads as uninstalled
@@ -714,7 +739,7 @@ int main(int, char **) {
                static_cast<std::streamsize>(coreBytes.size()));
   }
   setTestEnvironment("MRG_CORES_DIR", removalCores, 1);
-  expect(launcher::runtime::libretro::findCore(
+  expect(launcher::runtime::libretro::prepareCore(
              launcher::game::GamePlatform::Gba) ==
              (removalCores / coreFileName).string(),
          "the copied core is not discovered before removal");
@@ -724,7 +749,7 @@ int main(int, char **) {
          "cannot remove an installed core: " + removalError);
   expect(!fs::exists(removalCores / coreFileName, zipError),
          "the removed core is still on disk");
-  expect(launcher::runtime::libretro::findCore(
+  expect(launcher::runtime::libretro::prepareCore(
              launcher::game::GamePlatform::Gba).empty(),
          "a removed core is still discovered");
   removalError.clear();
@@ -732,12 +757,73 @@ int main(int, char **) {
              launcher::game::GamePlatform::Gba, removalError),
          "removing a missing core reports success");
   expect(!removalError.empty(), "a failed removal explains nothing");
+  // A failed target is deterministic and never reaches the network.
+#if MRG_TEST_CORE_DOWNLOAD
+  const fs::path blockedTarget = fs::path(home) / "blocked-install";
+  std::ofstream(blockedTarget) << "not a directory";
+  setTestEnvironment("MRG_CORES_DIR", blockedTarget, 1);
+  expect(manager.startInstall(launcher::game::GamePlatform::Gba).ok,
+         "core manager did not accept a first install");
+  expect(manager.busy() &&
+             manager.inspect(launcher::game::GamePlatform::Gba).installing &&
+             !manager.inspect(launcher::game::GamePlatform::Nes).installing,
+         "pending install status belongs to the wrong platform");
+  expect(!manager.startInstall(launcher::game::GamePlatform::Nes).ok,
+         "core manager accepted a second pending install");
+  std::optional<launcher::runtime::libretro::InstallOutcome> failedInstall;
+  const auto deadline = SDL_GetTicks64() + 5000;
+  while (!failedInstall && SDL_GetTicks64() < deadline) {
+    failedInstall = manager.poll();
+    SDL_Delay(1);
+  }
+  expect(failedInstall && !failedInstall->ok &&
+             !failedInstall->message.empty(),
+         "failed installation did not yield an explanatory result");
+  expect(!manager.busy() && !manager.poll() && !manager.finishInstall(),
+         "installation result was delivered more than once");
+  manager.finishInstall();
+
+#if !defined(_WIN32)
+  // curl's local-file transport exercises the real installer without a server.
+  const fs::path mirror = fs::path(home) / "local-mirror";
+  fs::create_directories(mirror);
+  expect(writeZip(mirror / (coreFileName + ".zip"),
+                  {{coreFileName, coreBytes, true}}),
+         "cannot write the local mirror fixture");
+  const char *oldBase = std::getenv("MRG_CORES_BASE_URL");
+  const std::string savedBase = oldBase != nullptr ? oldBase : "";
+  const std::string mirrorUrl = "file://" + mirror.string();
+  setTestEnvironment("MRG_CORES_BASE_URL", mirrorUrl.c_str());
+  const fs::path installTarget = fs::path(home) / "manager-installed";
+  setTestEnvironment("MRG_CORES_DIR", installTarget, 1);
+  expect(manager.startInstall(launcher::game::GamePlatform::Gba).ok,
+         "core manager cannot restart after failure");
+  const auto installed = manager.finishInstall();
+  expect(installed && installed->ok, "local mirror installation failed");
+  expect(manager.inspect(launcher::game::GamePlatform::Gba).installed,
+         "installed core is not discoverable in the overridden directory");
+  std::vector<std::uint8_t> installedBytes;
+  expect(readAll((installTarget / coreFileName).string(), installedBytes) &&
+             installedBytes == coreBytes,
+         "installed core differs from the mirror");
+  const fs::path shutdownTarget = fs::path(home) / "shutdown-installed";
+  setTestEnvironment("MRG_CORES_DIR", shutdownTarget, 1);
+  {
+    launcher::runtime::libretro::CoreManager closing;
+    expect(closing.startInstall(launcher::game::GamePlatform::Gba).ok,
+           "shutdown fixture could not start an install");
+  }
+  expect(fs::is_regular_file(shutdownTarget / coreFileName),
+         "destruction returned before the installation finished");
+  restoreDirectory("MRG_CORES_BASE_URL", savedBase);
+#endif
+#endif
   restoreDirectory("MRG_CORES_DIR", previousSaves);
 #endif
 
   // NES is routed through libretro like every other platform, so a NES core on
   // disk must be discovered and used.
-  expect(!launcher::runtime::libretro::findCore(launcher::game::GamePlatform::Nes).empty(),
+  expect(!launcher::runtime::libretro::prepareCore(launcher::game::GamePlatform::Nes).empty(),
          "the installed NES core is not discovered");
   const std::string nesPath = std::string(home) + "/stub.nes";
   {
