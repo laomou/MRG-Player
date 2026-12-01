@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <functional>
 #include <iostream>
+#include <set>
 #include <vector>
 
 void testGameControls(const char *fontPath);
@@ -192,12 +193,79 @@ int main(int argc, char **argv) {
     launcher::AppSettings padSettings;
     padSettings.rewind = true;
     padSettings.runahead = 0;
-    changeSetting(padSettings, 0, 3, 1, false);
+    changeSetting(padSettings, settingAt(0, 3, false), 1);
     check(padSettings.rewind && padSettings.runahead == 1,
           "On a pad the last general line still edits runahead");
-    changeSetting(padSettings, 0, 3, 1, true);
+    changeSetting(padSettings, settingAt(0, 3, true), 1);
     check(!padSettings.rewind,
           "The keyboard still toggles rewind on that line");
+  }
+  {
+    check(settingAt(0, 4, true) == SettingId::Runahead &&
+              settingAt(0, 3, false) == SettingId::Runahead,
+          "Runahead retains one identity in both input layouts");
+    check(remapSettingRow(0, 4, true, false) == 3 &&
+              remapSettingRow(0, 3, false, true) == 4,
+          "Device switches preserve runahead focus in both directions");
+    check(remapSettingRow(0, 3, true, false) == 3,
+          "A hidden rewind selection falls back to the nearest row");
+    check(remapSettingRow(5, kSettingsRefreshControlId, true, false) ==
+              kSettingsRefreshControlId,
+          "Core refresh is a stable command outside the row list");
+    for (const bool keyboard : {true, false}) {
+      std::set<SettingId> seen;
+      for (int category = 0; category < settingCategoryCount(); ++category) {
+        for (int row = 0; row < settingRowCount(category, keyboard); ++row) {
+          const auto id = settingAt(category, row, keyboard);
+          check(id != SettingId::None && seen.insert(id).second,
+                "Every visible row has a unique stable identity");
+          const int remapped =
+              remapSettingRow(category, row, keyboard, !keyboard);
+          if (id != SettingId::Rewind)
+            check(settingAt(category, remapped, !keyboard) == id,
+                  "Unhidden settings survive an input-device change");
+        }
+        check(settingAt(category, -1, keyboard) == SettingId::None &&
+                  settingAt(category, settingRowCount(category, keyboard),
+                            keyboard) == SettingId::None,
+              "Out-of-range rows never resolve to an action");
+      }
+    }
+    check(settingAt(-1, 0, true) == SettingId::None &&
+              settingAt(settingCategoryCount(), 0, true) == SettingId::None,
+          "Unknown pages cannot mutate settings");
+    for (std::size_t index = 0;
+         index < launcher::config::kInputActionCount; ++index) {
+      const auto id = settingAt(3, 4 + static_cast<int>(index), true);
+      const auto action = settingBinding(id);
+      check(action && static_cast<std::size_t>(*action) == index &&
+                settingBinding(settingAt(3, 4 + static_cast<int>(index),
+                                         false)) == action,
+            "Binding commands identify actions independently of prompts");
+    }
+    check(!settingBinding(SettingId::BindingsPlayer) &&
+              !settingBinding(SettingId::AnalogDeadZone),
+          "Rows adjacent to bindings never start a capture");
+    check(settingCore(settingAt(5, 0, true)) ==
+              launcher::game::GamePlatform::Nes &&
+              settingCore(settingAt(5, 3, false)) ==
+                  launcher::game::GamePlatform::GameBoy &&
+              !settingCore(SettingId::RefreshCores),
+          "Core actions carry a platform; refresh cannot install a core");
+    launcher::AppSettings settings;
+    settings.runahead = 0;
+    const auto pending = settingAt(0, 4, true);
+    (void)remapSettingRow(0, 4, true, false);
+    check(changeSetting(settings, pending, 1) && settings.runahead == 1,
+          "An already resolved action is unaffected by layout changes");
+    check(!changeSetting(settings, SettingId::None, 1) &&
+              !changeSetting(settings, SettingId::RomDirectory, 1) &&
+              !changeSetting(settings, SettingId::ScanRoms, 1) &&
+              !changeSetting(settings, SettingId::CoreNes, 1) &&
+              !changeSetting(settings, SettingId::BindA, 1) &&
+              !changeSetting(settings, SettingId::Runahead, 0) &&
+              settings.runahead == 1,
+          "Commands and invalid edits have no configuration side effects");
   }
   // Every clickable control on the settings screen answers a click: the
   // category rail and the rows of each page.

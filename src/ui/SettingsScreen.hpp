@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config/Settings.hpp"
+#include "game/GamePlatform.hpp"
 #include "i18n/Localization.hpp"
 #include "ui/Controls.hpp"
 #include "ui/Layout.hpp"
@@ -8,6 +9,7 @@
 
 #include <SDL.h>
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -24,6 +26,7 @@ struct CoreRow {
   // installed.
   std::string size;
   bool installed = false;
+  game::GamePlatform target = game::GamePlatform::Unknown;
 };
 
 // Horizontal bounds for the variable-width fields on a core row. Keeping them
@@ -33,6 +36,30 @@ struct CoreRowColumns {
   Rect status;
 };
 [[nodiscard]] CoreRowColumns coreRowColumns(const std::string &status);
+
+// Stable identities survive rows being hidden by the input device or platform.
+// They are presentation-independent commands, not values stored in config.
+enum class SettingId {
+  None,
+  Language, StartupPage, RememberSelection, Rewind, Runahead,
+  Fullscreen, VideoAspect, IntegerScale, Overscan,
+  Volume, Muted, FastForwardAudio,
+  PromptDevice, ControllerStyle, ActiveController, BindingsPlayer,
+  BindA, BindB, BindSelect, BindStart, BindUp, BindDown, BindLeft, BindRight,
+  BindTurboA, BindTurboB, BindX, BindY, BindL, BindR, AnalogDeadZone,
+  RomDirectory, ScanRoms,
+  CoreNes, CoreGba, CoreSnes, CoreGb, CoreGenesis,
+  Accent, CaseLighting, CheckForUpdates, RefreshCores
+};
+
+[[nodiscard]] SettingId settingAt(int category, int row,
+                                  bool keyboardPrompts);
+[[nodiscard]] std::optional<config::InputAction> settingBinding(SettingId id);
+[[nodiscard]] std::optional<game::GamePlatform> settingCore(SettingId id);
+// Keep the same setting after a device switch. If it disappears, use the
+// nearest remaining row; row indices never escape as action identities.
+[[nodiscard]] int remapSettingRow(int category, int row, bool wasKeyboard,
+                                  bool isKeyboard);
 
 int settingCategoryCount();
 // Counts the rows the page actually offers. The general page drops its rewind
@@ -74,8 +101,8 @@ bool coreRefreshAt(float x, float y);
 // The strip answers the pointer without ever holding the keys.
 [[nodiscard]] int settingsFooterAt(float x, float y,
                                    const std::vector<Hint> &hints);
-void changeSetting(AppSettings &settings, int category, int row, int direction,
-                   bool keyboardPrompts);
+// Returns false for read-only rows and commands requiring application effects.
+bool changeSetting(AppSettings &settings, SettingId id, int direction);
 void drawSettings(SDL_Renderer *renderer, const AppSettings &settings,
                   int category, int row, bool bindingCapture, std::string_view activeControllerName,
                   config::ControllerStyle resolvedControllerStyle,
