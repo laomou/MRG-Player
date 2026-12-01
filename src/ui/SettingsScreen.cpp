@@ -438,7 +438,7 @@ FocusGrid settingsControls(int category, bool keyboardPrompts) {
   categories.reserve(static_cast<std::size_t>(kCategoryCount));
   for (int index = 0; index < kCategoryCount; ++index)
     categories.push_back(Control{index, true});
-  rail.reset(std::move(categories));
+  rail.reset(std::move(categories), false);
 
   if (category == 3) {
     // The controller page is the one page whose rows are cut into two lanes:

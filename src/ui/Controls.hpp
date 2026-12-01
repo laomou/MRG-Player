@@ -17,12 +17,12 @@ struct Control {
 };
 
 // One column of controls. Focus skips disabled entries, so a row that is not
-// actionable yet stays visible without trapping the keys. A rail wraps at both
-// ends; a page column clamps instead, because jumping from the refresh button
-// to the last platform is not a move a player would ask for.
+// actionable yet stays visible without trapping the keys. Menu navigation clamps
+// at both ends: reaching the final control and continuing must never jump back
+// to the first one.
 class ControlList {
 public:
-  void reset(std::vector<Control> controls, bool wrap = true);
+  void reset(std::vector<Control> controls, bool wrap = false);
 
   [[nodiscard]] int count() const;
   [[nodiscard]] bool empty() const;
@@ -45,7 +45,7 @@ public:
 private:
   std::vector<Control> controls_;
   int focus_ = -1;
-  bool wrap_ = true;
+  bool wrap_ = false;
 };
 
 // Columns laid out left to right. The direction keys move inside the active
