@@ -5,6 +5,7 @@
 #include "ui/PauseMenuScreen.hpp"
 #include "ui/SettingsPage.hpp"
 
+#include <array>
 #include <cstdlib>
 #include <iostream>
 
@@ -50,8 +51,51 @@ void testUiInteractions() {
   check(pause.activate() == kPauseReturnHomeAction,
         "Pause uses the same wrap and activation implementation");
 
-  ConfirmDialog dialog;
   SDL_Event event{};
+  for (const SDL_Keycode key : {SDLK_UP, SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT,
+                               SDLK_RETURN, SDLK_SPACE, SDLK_ESCAPE, SDLK_b,
+                               SDLK_r, SDLK_x}) {
+    event.type = SDL_KEYDOWN;
+    event.key.keysym.sym = key;
+    event.key.repeat = 0;
+    check(pausePanelKey(event) == key,
+          "Pause panels preserve keyboard keys, including local shortcuts");
+    event.key.repeat = 1;
+    check(pausePanelKey(event) == SDLK_UNKNOWN,
+          "Pause panels ignore OS key repeat");
+    event.key.repeat = 0;
+    event.type = SDL_KEYUP;
+    check(pausePanelKey(event) == SDLK_UNKNOWN,
+          "Releasing a key cannot activate a pause panel");
+  }
+  std::array<SDL_Keycode, SDL_CONTROLLER_BUTTON_MAX> panelKeys{};
+  panelKeys[SDL_CONTROLLER_BUTTON_DPAD_UP] = SDLK_UP;
+  panelKeys[SDL_CONTROLLER_BUTTON_DPAD_DOWN] = SDLK_DOWN;
+  panelKeys[SDL_CONTROLLER_BUTTON_DPAD_LEFT] = SDLK_LEFT;
+  panelKeys[SDL_CONTROLLER_BUTTON_DPAD_RIGHT] = SDLK_RIGHT;
+  panelKeys[SDL_CONTROLLER_BUTTON_A] = SDLK_RETURN;
+  panelKeys[SDL_CONTROLLER_BUTTON_B] = SDLK_ESCAPE;
+  panelKeys[SDL_CONTROLLER_BUTTON_BACK] = SDLK_ESCAPE;
+  for (int button = 0; button < SDL_CONTROLLER_BUTTON_MAX; ++button) {
+    event = {};
+    event.type = SDL_CONTROLLERBUTTONDOWN;
+    event.cbutton.button = static_cast<Uint8>(button);
+    check(pausePanelKey(event) == panelKeys[button],
+          "Only common panel buttons translate to keyboard equivalents");
+    event.type = SDL_CONTROLLERBUTTONUP;
+    check(pausePanelKey(event) == SDLK_UNKNOWN,
+          "Releasing a pad button cannot activate a pause panel");
+  }
+  for (const Uint32 type : {SDL_CONTROLLERAXISMOTION, SDL_MOUSEBUTTONDOWN,
+                           SDL_MOUSEWHEEL, SDL_MOUSEMOTION, SDL_WINDOWEVENT}) {
+    event = {};
+    event.type = type;
+    check(pausePanelKey(event) == SDLK_UNKNOWN,
+          "Panel key mapping leaves sticks, pointers and window events alone");
+  }
+
+  ConfirmDialog dialog;
+  event = {};
   event.type = SDL_KEYDOWN;
   event.key.keysym.sym = SDLK_RETURN;
   check(dialog.handleEvent(event) == DialogResult::Cancelled,

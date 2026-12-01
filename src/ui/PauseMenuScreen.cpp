@@ -94,6 +94,23 @@ void drawSidebar(SDL_Renderer *renderer, const PauseLayout &layout,
 
 } // namespace
 
+SDL_Keycode pausePanelKey(const SDL_Event &event) {
+  if (event.type == SDL_KEYDOWN && event.key.repeat == 0)
+    return event.key.keysym.sym;
+  if (event.type != SDL_CONTROLLERBUTTONDOWN)
+    return SDLK_UNKNOWN;
+  switch (event.cbutton.button) {
+  case SDL_CONTROLLER_BUTTON_DPAD_UP: return SDLK_UP;
+  case SDL_CONTROLLER_BUTTON_DPAD_DOWN: return SDLK_DOWN;
+  case SDL_CONTROLLER_BUTTON_DPAD_LEFT: return SDLK_LEFT;
+  case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: return SDLK_RIGHT;
+  case SDL_CONTROLLER_BUTTON_A: return SDLK_RETURN;
+  case SDL_CONTROLLER_BUTTON_B:
+  case SDL_CONTROLLER_BUTTON_BACK: return SDLK_ESCAPE;
+  default: return SDLK_UNKNOWN;
+  }
+}
+
 ActionList pauseActions(bool directGame, i18n::Language language) {
   std::array<TextId, kPauseActionCount> labels{
       TextId::ResumeGame, TextId::SaveState, TextId::LoadState,
