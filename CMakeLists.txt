@@ -218,6 +218,7 @@ add_library(mrg-platform STATIC
   src/config/InputBindings.cpp
   src/game/GamePlatform.cpp
   src/input/BrickInput.cpp
+  src/input/SettingsRepeat.cpp
   src/util/ImageFile.cpp
   src/util/Utf8Path.cpp
   src/util/ZipArchive.cpp
@@ -427,6 +428,12 @@ if(BUILD_TESTING)
   target_compile_options(input-bindings-test PRIVATE ${MRG_WARNING_FLAGS})
   target_link_libraries(input-bindings-test PRIVATE mrg-platform)
   add_test(NAME input-bindings COMMAND input-bindings-test)
+
+  add_executable(settings-repeat-test tests/SettingsRepeatTest.cpp)
+  target_include_directories(settings-repeat-test PRIVATE src)
+  mrg_configure_target(settings-repeat-test)
+  target_link_libraries(settings-repeat-test PRIVATE mrg-platform)
+  add_test(NAME settings-repeat COMMAND settings-repeat-test)
 
   # The data folders are renamed over time; the migration that moves a player's
   # saves and library across is checked on a scratch data root.

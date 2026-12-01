@@ -24,6 +24,8 @@
 #include "config/Settings.hpp"
 #include "i18n/Localization.hpp"
 #include "input/BrickInput.hpp"
+#include "input/MenuRepeatTiming.hpp"
+#include "input/SettingsRepeat.hpp"
 #include "library/GameLibrary.hpp"
 #include "library/RomScanner.hpp"
 #include "model/Game.hpp"
@@ -522,6 +524,8 @@ int Application::run(int argc, char **argv) {
   // The core page's refresh button is reached by pressing up from the first
   // row; while it holds the keys the rows draw no focus ring.
   bool coreRefreshFocused = false;
+  enum class SettingsNav { Up, Down, Left, Right, Confirm, Cancel };
+  input::SettingsRepeat settingsRepeat;
   bool rewindHeld = false;
 #if defined(MRG_ENABLE_SMOKE_TESTS)
   const Uint64 smokeSettingsStart = SDL_GetTicks64();
@@ -859,6 +863,7 @@ int Application::run(int argc, char **argv) {
   // Opening the settings screen always re-reads the installed cores, so the
   // page is populated whether it was reached by key, pad, or mouse.
   auto openSettings = [&] {
+    settingsRepeat.reset();
     refreshCoreRows();
     coreRefreshFocused = false;
     settingsRailFocus = true;
@@ -1204,7 +1209,6 @@ int Application::run(int argc, char **argv) {
       settingRow = id;
     }
   };
-  enum class SettingsNav { Up, Down, Left, Right, Confirm, Cancel };
   // What enter does on the focused row -- or on the footer's action button,
   // which names exactly this. One implementation, so the two cannot drift.
   auto activateSettingsRow = [&] {
@@ -1232,6 +1236,8 @@ int Application::run(int argc, char **argv) {
                                    currentPrompts());
   };
   auto settingsNavigate = [&](SettingsNav nav) {
+    if (nav == SettingsNav::Confirm || nav == SettingsNav::Cancel)
+      settingsRepeat.reset();
     ui::FocusGrid grid = currentSettingsControls();
     if (nav == SettingsNav::Cancel) {
       bindingCapture.reset();
@@ -1265,6 +1271,17 @@ int Application::run(int argc, char **argv) {
       return;
     }
     activateSettingsRow();
+  };
+  auto applySettingsDirection = [&](input::SettingsDirection direction) {
+    using Direction = input::SettingsDirection;
+    switch (direction) {
+    case Direction::Up: settingsNavigate(SettingsNav::Up); break;
+    case Direction::Down: settingsNavigate(SettingsNav::Down); break;
+    case Direction::Left: settingsNavigate(SettingsNav::Left); break;
+    case Direction::Right: settingsNavigate(SettingsNav::Right); break;
+    case Direction::Decrease: applySetting(-1); break;
+    case Direction::Increase: applySetting(1); break;
+    }
   };
   // The frame is grabbed after the scene is drawn and before it is presented,
   // so the file always matches what the player is looking at.
@@ -1821,12 +1838,6 @@ int Application::run(int argc, char **argv) {
   std::uint64_t menuCoverRevision = 0;
   bool menuToastActive = false;
 
-  // How long a tilt has to be held before the selection steps again, and how
-  // often it steps after that. The tilt itself already stepped once, through
-  // the button or axis event it produced.
-  constexpr Uint64 kHeldMoveDelayMs = 320;
-  constexpr Uint64 kHeldMoveRepeatMs = 150;
-
   // Where the left stick points right now. Axis events stop arriving the moment
   // its value settles, so a held stick can only be seen by asking for it.
   auto menuStickDirection = [&]() -> int {
@@ -1856,8 +1867,6 @@ int Application::run(int argc, char **argv) {
     if (screen == Screen::Home)
       ui::moveSelection(selectedGame, direction,
                         ui::homeSlotCount(gameLibrary));
-    else if (screen == Screen::Settings)
-      applySetting(direction);
     else if (screen == Screen::Management &&
              managementDialog != ui::ManagementDialog::Menu &&
              managementDialog != ui::ManagementDialog::Info)
@@ -1941,6 +1950,20 @@ int Application::run(int argc, char **argv) {
       }
 
       syncSettingsLayout();
+
+      if (screen != Screen::Settings || quitConfirm || bindingCapture) {
+        settingsRepeat.reset();
+      } else {
+        const SDL_Keycode menuKey =
+            event.type == SDL_KEYDOWN || event.type == SDL_KEYUP
+                ? config::launcherMenuKey(settings.input, event.key.keysym.sym)
+                : SDLK_UNKNOWN;
+        if (const auto direction = settingsRepeat.handleEvent(
+                event, SDL_GetTicks64(), menuKey)) {
+          applySettingsDirection(*direction);
+          continue;
+        }
+      }
 
       if (event.type == SDL_QUIT) {
         if (quitConfirm) {
@@ -2036,6 +2059,7 @@ int Application::run(int argc, char **argv) {
           event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
         if (session.runtime())
           session.runtime()->releaseInput();
+        settingsRepeat.reset();
       }
 
       // The quit dialog is modal: it takes every event from every device, and
@@ -2490,14 +2514,6 @@ int Application::run(int argc, char **argv) {
             refreshCoreRows();
           } else if (key == SDLK_ESCAPE || key == SDLK_b) {
             settingsNavigate(SettingsNav::Cancel);
-          } else if (key == SDLK_LEFT) {
-            settingsNavigate(SettingsNav::Left);
-          } else if (key == SDLK_RIGHT) {
-            settingsNavigate(SettingsNav::Right);
-          } else if (key == SDLK_UP) {
-            settingsNavigate(SettingsNav::Up);
-          } else if (key == SDLK_DOWN) {
-            settingsNavigate(SettingsNav::Down);
           } else if (key == SDLK_RETURN || key == SDLK_SPACE) {
             settingsNavigate(SettingsNav::Confirm);
           }
@@ -2535,6 +2551,7 @@ int Application::run(int argc, char **argv) {
         break;
       }
       case SDL_MOUSEBUTTONDOWN: {
+        settingsRepeat.reset();
         float x = 0.0f;
         float y = 0.0f;
         ui::windowToCanvas(event.button.x, event.button.y, x, y);
@@ -2647,6 +2664,7 @@ int Application::run(int argc, char **argv) {
         break;
       }
       case SDL_MOUSEWHEEL:
+        settingsRepeat.reset();
         // The wheel scrolls the shelf, so it belongs to the shelf: with the
         // ring on a pill it does nothing.
         if (screen == Screen::Home && homeFocus == ui::HomeFocus::Cards) {
@@ -2745,17 +2763,10 @@ int Application::run(int argc, char **argv) {
                    button == SDL_CONTROLLER_BUTTON_BACK)
             screen = Screen::Home;
         } else if (screen == Screen::Settings) {
-          if (event.cbutton.button == SDL_CONTROLLER_BUTTON_B ||
-              event.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) {
+          const Uint8 button = event.cbutton.button;
+          if (button == SDL_CONTROLLER_BUTTON_B ||
+              button == SDL_CONTROLLER_BUTTON_BACK) {
             settingsNavigate(SettingsNav::Cancel);
-          } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_LEFT) {
-            settingsNavigate(SettingsNav::Left);
-          } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) {
-            settingsNavigate(SettingsNav::Right);
-          } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_UP) {
-            settingsNavigate(SettingsNav::Up);
-          } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_DOWN) {
-            settingsNavigate(SettingsNav::Down);
           } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_A) {
             settingsNavigate(SettingsNav::Confirm);
           } else if (event.cbutton.button == SDL_CONTROLLER_BUTTON_Y &&
@@ -2796,7 +2807,9 @@ int Application::run(int argc, char **argv) {
             managementDialog = ui::ManagementDialog::Menu;
         }
         break;
-      case SDL_CONTROLLERAXISMOTION:
+      case SDL_CONTROLLERAXISMOTION: {
+        if (screen == Screen::Settings)
+          break;
         if (SDL_GetTicks64() - lastAxisMove > 240) {
           const int direction = event.caxis.value < -22000
                                     ? -1
@@ -2806,14 +2819,11 @@ int Application::run(int argc, char **argv) {
             lastAxisMove = SDL_GetTicks64();
             // The frame loop keeps stepping while the stick stays tilted.
             heldMoveDirection = direction;
-            nextHeldMove = lastAxisMove + kHeldMoveDelayMs;
+            nextHeldMove = lastAxisMove + input::kMenuRepeatDelayMs;
           } else if (direction != 0 &&
                      event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
-            if (screen == Screen::Settings) {
-              settingsNavigate(direction < 0 ? SettingsNav::Up
-                                             : SettingsNav::Down);
-            } else if (screen == Screen::Management &&
-                       managementDialog == ui::ManagementDialog::Menu) {
+            if (screen == Screen::Management &&
+                managementDialog == ui::ManagementDialog::Menu) {
               managementAction =
                   (managementAction + direction + managementRowCount()) %
                   managementRowCount();
@@ -2822,27 +2832,33 @@ int Application::run(int argc, char **argv) {
           }
         }
         break;
+      }
       default:
         break;
       }
     }
 
     syncSettingsLayout();
+    if (screen != Screen::Settings || quitConfirm || bindingCapture) {
+      settingsRepeat.reset();
+    } else if (const auto direction = settingsRepeat.poll(SDL_GetTicks64())) {
+      applySettingsDirection(*direction);
+      menuDirty = true;
+    }
 
     // Everything the tilt produced has been handled above; a stick that is still
     // held keeps stepping the menu here, because no further axis event arrives.
-    if (screen == Screen::Home || screen == Screen::Settings ||
-        screen == Screen::Management) {
+    if (screen == Screen::Home || screen == Screen::Management) {
       const int stick = menuStickDirection();
       const Uint64 now = SDL_GetTicks64();
       if (stick == 0) {
         heldMoveDirection = 0;
       } else if (stick != heldMoveDirection) {
         heldMoveDirection = stick;
-        nextHeldMove = now + kHeldMoveDelayMs;
+        nextHeldMove = now + input::kMenuRepeatDelayMs;
       } else if (now >= nextHeldMove) {
         stepMenuFromStick(stick);
-        nextHeldMove = now + kHeldMoveRepeatMs;
+        nextHeldMove = now + input::kMenuRepeatIntervalMs;
         menuDirty = true;
       }
     } else {
