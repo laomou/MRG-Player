@@ -107,6 +107,7 @@ PROMPT DEVICE 只影响启动器自己的界面。键盘与手柄各自的输入
 | 底部按钮条的测量、绘制（图例，不是可聚焦行） | `src/ui/Primitives.cpp`（`actionWidth` / `actionLayout` / `drawActionRow`） |
 | 抽屉 / 暂停菜单的可聚焦行（标题 + 说明行） | `src/ui/Row.cpp`（`drawActionRow`、`ActionRowStyle`：底板 + 说明行 + 共享焦点环；行高、行距、圆角由各屏 `*Layout()` 给，抽屉是 50px / 8px / 12px，暂停菜单是 32px） |
 | 对话框的底板与两个按钮 | `src/ui/Dialog.cpp`（`drawDialog`、`DialogLayout`） |
+| 游戏卡片（书架 / 封面墙两种画法） | `src/ui/GameCard.cpp`（`drawGameCard`；矩形、裁剪和交互由页面提供） |
 | 书架按钮条 | `src/ui/HomeScreen.cpp`（`footerHints`、`homeActionAt`） |
 | 书架网格（一行、第 5 张被画布右缘裁掉） | `src/ui/HomeScreen.cpp`（`homeLayout`、`gridCardBox`、`drawHome` 里的网格裁剪） |
 | 设置页按钮条 | `src/ui/SettingsScreen.cpp`（`settingsFooterHints`、`settingsFooterAt`） |

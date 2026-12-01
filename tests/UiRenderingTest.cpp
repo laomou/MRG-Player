@@ -16,6 +16,7 @@
 
 void testGameControls(const char *fontPath);
 void testUiInteractions();
+void testGameCards();
 
 namespace {
 void check(bool result, const char *message) {
@@ -141,6 +142,8 @@ int main(int argc, char **argv) {
             [](float x, float y) { return settingsRowAt(3, x, y, true); },
             settingRowCount(3, true)) == 0,
         "Every controller row answers a click on any canvas");
+  testGameCards();
+  check(initializeTextRenderer(argv[1]), "Restore text after card fixtures");
   testGameControls(argv[1]);
   if (kCanvasWidth != 1280 || kCanvasHeight != 720) {
     std::cout << "Canvas " << kCanvasWidth << "x" << kCanvasHeight

@@ -10,6 +10,10 @@
 // chosen.
 namespace launcher::ui {
 
+// Cards and their page backgrounds share a quiet, platform-neutral palette.
+inline constexpr SDL_Color kGameCardTop{31, 42, 68, 255};
+inline constexpr SDL_Color kGameCardBottom{9, 17, 36, 255};
+
 inline constexpr int kAccentCount = 6;
 
 inline constexpr SDL_Color kAccentPalette[kAccentCount] = {

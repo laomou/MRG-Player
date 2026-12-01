@@ -10,36 +10,13 @@
 #include "i18n/Localization.hpp"
 #include "model/Game.hpp"
 #include "ui/Dialog.hpp"
+#include "ui/GameCard.hpp"
 #include "ui/Primitives.hpp"
+#include "ui/Theme.hpp"
 
 namespace launcher::ui {
 namespace {
 
-// One accent for every screen, so the cards step back and let the box art say
-// which console a game came from; only the corner badge wears the accent.
-constexpr SDL_Color kCardTop{31, 42, 68, 255};
-constexpr SDL_Color kCardBottom{9, 17, 36, 255};
-
-// Two or three letters, so the badge fits the narrowest card.
-const char *platformBadge(game::GamePlatform platform) {
-  switch (platform) {
-  case game::GamePlatform::Nes:
-    return "FC";
-  case game::GamePlatform::Gba:
-    return "GBA";
-  case game::GamePlatform::Snes:
-    return "SFC";
-  case game::GamePlatform::GameBoy:
-    return "GB";
-  case game::GamePlatform::Genesis:
-    return "MD";
-  case game::GamePlatform::Unknown:
-    break;
-  }
-  return "?";
-}
-
-constexpr float kMaximumCardWidth = 199.0f;
 // One row of cards. The first screen shows four whole cards and the beginning
 // of the fifth, so the shelf reads as a continuous strip instead of a page.
 constexpr int kHomeRows = 1;
@@ -167,98 +144,6 @@ CardBox gridCardBox(const HomeLayout &layout, int slot, bool selected) {
   return {centreX - width * 0.5f, centreY - height * 0.5f, width, height};
 }
 
-// A title over box art needs contrast, but a solid plate reads as a black bar.
-// Fading the card's bottom instead keeps the art readable and the corners stay
-// round, because every row is inset by the radius the card already uses.
-void drawTitleScrim(SDL_Renderer *renderer, float x, float y, float width,
-                    float height, float radius, Uint8 strength) {
-  drawCardScrim(renderer, x, y + height * 0.50f, width, height * 0.50f,
-                radius, {4, 6, 16, 255}, strength, 1.6f);
-}
-
-void drawCard(SDL_Renderer *renderer, const CardBox &box, bool selected,
-              bool focused, float focusOpacity, SDL_Color accent,
-              const library::GameEntry *entry, CoverSource *covers) {
-  const float x = box.x;
-  // The selected card sits still: the highlight does the work. A vertical
-  // float here only moved it a fraction of a pixel per frame, which the
-  // rasteriser turned into a one-pixel hop every few frames.
-  const float y = box.y;
-  const float width = box.width;
-  const float height = box.height;
-  const Uint8 alpha = selected ? 255 : 150;
-  const float unit = width / kMaximumCardWidth;
-  const float radius = (selected ? 22.0f : 18.0f) * unit;
-
-  if (entry == nullptr) {
-    drawCardSlot(renderer, x, y, width, height, radius, {13, 20, 36, 255},
-                 {19, 28, 48, 255});
-    if (focused)
-      drawFocusRing(renderer, x, y, width, height, radius, focusOpacity);
-    return;
-  }
-
-  SDL_Texture *art =
-      covers != nullptr ? covers->cover(renderer, *entry) : nullptr;
-  if (art != nullptr) {
-    // The art already carries rounded corners, so it can sit under the title
-    // plate untouched; the plate hides whatever the crop would show there.
-    SDL_SetTextureAlphaMod(art, alpha);
-    drawTexture(renderer, art, x, y, width, height);
-    SDL_SetTextureAlphaMod(art, 255);
-  } else {
-    drawCardPanel(renderer, x, y, width, height, radius, kCardTop, kCardBottom,
-                  alpha);
-  }
-
-  const float margin = 12.0f * unit;
-  // The console badge owns the top-right corner, so the favourite marker moves
-  // to the left where it never fights with it.
-  if (entry->favorite) {
-    const float badge = 28.0f * unit;
-    circle(renderer, static_cast<int>(x + badge), static_cast<int>(y + badge),
-           16.0f * unit, {255, 220, 114, static_cast<Uint8>(alpha * 0.9f)});
-    centeredText(renderer, static_cast<int>(x + badge),
-                 static_cast<int>(y + badge - 7.0f * unit), "*", 2,
-                 {18, 18, 33, alpha});
-  }
-
-  // Box art is busy and a solid plate reads as a black bar across the bottom of
-  // the card, so the title sits on a fade that follows the rounded corners and
-  // keeps the art visible underneath.
-  drawTitleScrim(renderer, x, y, width, height, radius,
-                 art != nullptr ? 246 : static_cast<Uint8>(alpha * 0.85f));
-  const int scale = selected && width >= 240.0f ? 3 : 2;
-  // The dimmed cards keep a brighter title than the rest of the card so the
-  // name stays readable over the art.
-  const Uint8 titleAlpha = selected ? 255 : 220;
-  centeredGlyph(renderer, static_cast<int>(x + width * 0.5f),
-                static_cast<int>(y + height - margin - 14.0f),
-                fitText(entry->title, static_cast<int>(width - margin * 2.0f),
-                         scale),
-                scale, {255, 255, 255, titleAlpha});
-
-  // The console badge: a small mark in the corner instead of a second line of
-  // text, so the card says what it is without shouting it.
-  const char *badgeLabel = platformBadge(entry->platform);
-  const float badgeHeight = 20.0f * unit;
-  const float badgeWidth =
-      std::max(badgeHeight,
-               static_cast<float>(textWidth(badgeLabel, 1)) + 10.0f * unit);
-  const float badgeX = x + width - margin - badgeWidth;
-  const float badgeY = y + margin;
-  rounded(renderer, badgeX, badgeY, badgeWidth, badgeHeight,
-          badgeHeight * 0.5f,
-          {accent.r, accent.g, accent.b, static_cast<Uint8>(alpha * 0.85f)});
-  centeredGlyph(renderer, static_cast<int>(badgeX + badgeWidth * 0.5f),
-                static_cast<int>(badgeY + badgeHeight * 0.5f), badgeLabel, 1,
-                {10, 15, 28, alpha});
-  // Selection fills the card and scales it up; the ring says the direction keys
-  // are on it, so it fades away when they move to a pill or a footer action.
-  if (focused)
-    drawFocusRing(renderer, x, y, width, height, radius, focusOpacity);
-}
-
 // The tile at the end of the shelf is not a card: a ring and four squares say
 // "there is more" without pretending to be a game. Both rings come from ring(),
 // which softens the curve in both directions, so the circle reads as an outline
@@ -372,8 +257,8 @@ void drawHome(SDL_Renderer *renderer, int selectedGame, Uint64 toastUntil, std::
   // The background is the launcher's own, not the selected game's: one accent
   // paints every screen so the chrome never changes colour with the library.
   Game style{};
-  style.top = kCardTop;
-  style.bottom = kCardBottom;
+  style.top = kGameCardTop;
+  style.bottom = kGameCardBottom;
   style.accent = accent;
 
   SDL_Texture *wallpaper =
@@ -481,8 +366,9 @@ void drawHome(SDL_Renderer *renderer, int selectedGame, Uint64 toastUntil, std::
         index >= 0 && index < static_cast<int>(gameLibrary.entries().size())
             ? &gameLibrary.entries()[static_cast<std::size_t>(index)]
             : nullptr;
-    drawCard(renderer, box, selected, selected && cardsFocused, focusOpacity,
-             accent, entry, covers);
+    drawGameCard(renderer, {box.x, box.y, box.width, box.height}, entry,
+                 covers, GameCardStyle::Shelf,
+                 {selected, selected && cardsFocused, focusOpacity}, accent);
   }
   // The next page begins one card past the four cells; drawing its first cell
   // here is the half card that tells the player the shelf continues.
@@ -496,8 +382,9 @@ void drawHome(SDL_Renderer *renderer, int selectedGame, Uint64 toastUntil, std::
           peekIndex < static_cast<int>(gameLibrary.entries().size())
               ? &gameLibrary.entries()[static_cast<std::size_t>(peekIndex)]
               : nullptr;
-      drawCard(renderer, peek, false, false, focusOpacity, accent, peekEntry,
-               covers);
+      drawGameCard(renderer, {peek.x, peek.y, peek.width, peek.height},
+                   peekEntry, covers, GameCardStyle::Shelf,
+                   {false, false, focusOpacity}, accent);
     }
   }
   SDL_RenderSetClipRect(renderer, nullptr);
@@ -518,7 +405,7 @@ void drawHome(SDL_Renderer *renderer, int selectedGame, Uint64 toastUntil, std::
     const std::string detail =
         moreSelected
             ? std::string(tr(TextId::MoreSubtitle, language))
-            : std::string(platformBadge(selectedEntry->platform)) + "  " +
+            : std::string(gamePlatformBadge(selectedEntry->platform)) + "  " +
                   i18n::durationText(selectedEntry->playSeconds, language);
     text(renderer,
          static_cast<int>(layout.rowRight) -
@@ -691,8 +578,8 @@ void drawMoreGames(SDL_Renderer *renderer,
   const int pageCount = std::max(1, (totalRows + pageRows - 1) / pageRows);
 
   Game style{};
-  style.top = kCardTop;
-  style.bottom = kCardBottom;
+  style.top = kGameCardTop;
+  style.bottom = kGameCardBottom;
   style.accent = accent;
   // The wall is a plain page of art: no brand row and no header pills, so the
   // covers start high and the page keeps its height for the grid.
@@ -743,41 +630,8 @@ void drawMoreGames(SDL_Renderer *renderer,
           gameLibrary.entries()[order[static_cast<std::size_t>(slot)]];
       SDL_FRect box = moreCardBox(layout, column, 0);
       box.y = moreCardBox(layout, 0, row).y - shift;
-      const float radius = 14.0f;
-      SDL_Texture *art =
-          covers != nullptr ? covers->cover(renderer, entry) : nullptr;
-      if (art != nullptr) {
-        drawTexture(renderer, art, box.x, box.y, box.w, box.h);
-      } else {
-        drawCardPanel(renderer, box.x, box.y, box.w, box.h, radius, kCardTop,
-                      kCardBottom, 255);
-      }
-      const char *badgeLabel = platformBadge(entry.platform);
-      const float badgeHeight = 18.0f;
-      const float badgeWidth =
-          std::max(badgeHeight,
-                   static_cast<float>(textWidth(badgeLabel, 1)) + 10.0f);
-      const float badgeX = box.x + box.w - 8.0f - badgeWidth;
-      const float badgeY = box.y + 8.0f;
-      rounded(renderer, badgeX, badgeY, badgeWidth, badgeHeight,
-              badgeHeight * 0.5f, accent);
-      centeredGlyph(renderer,
-                    static_cast<int>(badgeX + badgeWidth * 0.5f),
-                    static_cast<int>(badgeY + badgeHeight * 0.5f),
-                    badgeLabel, 1, {10, 15, 28, 255});
-      // The design puts the title on the card, not only in the line under the
-      // page: every cover has to say what it is without moving the ring first.
-      const float unit = box.w / kMaximumCardWidth;
-      drawTitleScrim(renderer, box.x, box.y, box.w, box.h, radius,
-                     art != nullptr ? 246 : 210);
-      centeredGlyph(renderer, static_cast<int>(box.x + box.w * 0.5f),
-                    static_cast<int>(box.y + box.h - 12.0f * unit - 14.0f),
-                    fitText(entry.title,
-                            static_cast<int>(box.w - 24.0f * unit), 6),
-                    6, {255, 255, 255, 245});
-      if (slot == cursor)
-        drawFocusRing(renderer, box.x, box.y, box.w, box.h, radius,
-                      focusOpacity);
+      drawGameCard(renderer, box, &entry, covers, GameCardStyle::Wall,
+                   {slot == cursor, slot == cursor, focusOpacity}, accent);
     }
   }
   SDL_RenderSetClipRect(renderer, nullptr);

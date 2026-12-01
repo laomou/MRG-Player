@@ -285,6 +285,7 @@ add_executable(mrg-player
   src/platform/BrickLed.cpp
   src/platform/RomFilePicker.cpp
   src/ui/HomeScreen.cpp
+  src/ui/GameCard.cpp
   src/ui/GameControls.cpp
   src/ui/PauseMenuScreen.cpp
   src/ui/Primitives.cpp
@@ -569,11 +570,13 @@ if(BUILD_TESTING)
     tests/UiRenderingTest.cpp
     tests/UiInteractionsTest.cpp
     tests/GameControlsTest.cpp
+    tests/GameCardTest.cpp
     src/ui/ActionList.cpp
     src/ui/Controls.cpp
     src/ui/Primitives.cpp
     src/ui/Row.cpp
     src/ui/HomeScreen.cpp
+    src/ui/GameCard.cpp
     src/ui/GameControls.cpp
     src/ui/Dialog.cpp
     src/ui/PauseMenuScreen.cpp
