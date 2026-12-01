@@ -547,10 +547,11 @@ int main(int argc, char **argv) {
           "Up from the first platform reaches the refresh button");
     check(grid.moveVertical(1) && grid.focusedId() == 0,
           "Down from the button returns to the first platform");
-    check(grid.focusList(0) && grid.moveVertical(-1) && grid.focusedId() == 7,
-          "The category rail wraps upwards");
-    check(grid.moveVertical(1) && grid.focusedId() == 0,
-          "The category rail wraps downwards");
+    check(grid.focusList(0) && !grid.moveVertical(-1) && grid.focusedId() == 0,
+          "The category rail stops at its first category");
+    grid.list(0).focusIndex(grid.list(0).count() - 1);
+    check(!grid.moveVertical(1) && grid.focusedId() == 7,
+          "Down at the last category stays on About");
     check(settingsControls(0, true).list(1).indexOfId(kSettingsRefreshControlId) ==
               -1,
           "Only the core page carries the refresh button");
@@ -623,7 +624,8 @@ int main(int argc, char **argv) {
     check(list.focusedId() == 0, "The first enabled control takes focus");
     check(list.move(1) && list.focusedId() == 2,
           "A disabled control is skipped, not focused");
-    check(list.move(1) && list.focusedId() == 0, "A list wraps at the end");
+    check(!list.move(1) && list.focusedId() == 2,
+          "A default list stops at its last enabled control");
     check(!list.move(0), "A zero step is not a move");
     list.focusIndex(1);
     check(list.focusedId() == 1,

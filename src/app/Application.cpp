@@ -1362,7 +1362,8 @@ int Application::run(int argc, char **argv) {
     if (options.empty())
       return;
     const int total = static_cast<int>(options.size());
-    pauseCoreOptionCursor = (pauseCoreOptionCursor + direction + total) % total;
+    pauseCoreOptionCursor =
+        std::clamp(pauseCoreOptionCursor + direction, 0, total - 1);
     if (pauseCoreOptionCursor < pauseCoreOptionScroll) {
       pauseCoreOptionScroll = pauseCoreOptionCursor;
     } else if (pauseCoreOptionCursor >=
@@ -1401,8 +1402,7 @@ int Application::run(int argc, char **argv) {
       session.runtime()->resetCoreOptions();
   };
   auto moveStateSlot = [&](int direction) {
-    stateSlot = (stateSlot + direction + ui::kStateSlotCount) %
-                ui::kStateSlotCount;
+    stateSlot = std::clamp(stateSlot + direction, 0, ui::kStateSlotCount - 1);
   };
   auto executePauseAction = [&] {
     if (!session.runtime())
@@ -2138,8 +2138,9 @@ int Application::run(int argc, char **argv) {
           pauseControlHelp = false;
         } else {
           const int pages = ui::controlHelpPageCount(controls);
-          controlHelpPage = (std::clamp(controlHelpPage, 0, pages - 1) +
-                             ui::controlHelpPageStep(event) + pages) % pages;
+          controlHelpPage =
+              std::clamp(controlHelpPage + ui::controlHelpPageStep(event), 0,
+                         pages - 1);
         }
         continue;
       }
@@ -2191,10 +2192,11 @@ int Application::run(int argc, char **argv) {
           if (key == SDLK_ESCAPE || key == SDLK_b)
             closePauseVideoPanel();
           else if (key == SDLK_UP)
-            pauseVideoRow = (pauseVideoRow - 1 + ui::kPauseVideoRowCount) %
-                            ui::kPauseVideoRowCount;
+            pauseVideoRow = std::clamp(pauseVideoRow - 1, 0,
+                                       ui::kPauseVideoRowCount - 1);
           else if (key == SDLK_DOWN)
-            pauseVideoRow = (pauseVideoRow + 1) % ui::kPauseVideoRowCount;
+            pauseVideoRow = std::clamp(pauseVideoRow + 1, 0,
+                                       ui::kPauseVideoRowCount - 1);
           else if (key == SDLK_LEFT)
             adjustPauseVideo(pauseVideoRow, -1);
           else if (key == SDLK_RIGHT)

@@ -23,7 +23,7 @@ struct ActionItem {
 class ActionList {
 public:
   void update(LinearLayout layout, std::vector<ActionItem> items,
-              ActionRowStyle style = {}, bool wrap = true);
+              ActionRowStyle style = {}, bool wrap = false);
   void focus(int id);
   void move(int direction);
   [[nodiscard]] int selectedId() const;
