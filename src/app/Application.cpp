@@ -58,11 +58,6 @@ constexpr bool kCoreDownloadEnabled = true;
 constexpr bool kCoreDownloadEnabled = false;
 #endif
 
-constexpr game::GamePlatform kInstallerPlatforms[] = {
-    game::GamePlatform::Nes,   game::GamePlatform::Gba,
-    game::GamePlatform::Snes,  game::GamePlatform::GameBoy,
-    game::GamePlatform::Genesis};
-
 // A core library is a few megabytes, so one decimal keeps the installer line
 // readable without the row growing with the download.
 std::string formatCoreSize(std::uintmax_t bytes) {
@@ -546,7 +541,11 @@ int Application::run(int argc, char **argv) {
 #endif
   std::vector<ui::CoreRow> coreRows;
   runtime::libretro::CoreManager coreManager;
-  bool bindingCapture = false;
+  struct BindingCapture {
+    config::InputAction action;
+    std::size_t player;
+  };
+  std::optional<BindingCapture> bindingCapture;
   // Closing the launcher asks first, the way a console does; 0 keeps the
   // cancel button focused so a stray key never ends the session.
   bool quitConfirm = false;
@@ -705,6 +704,27 @@ int Application::run(int argc, char **argv) {
   auto keyboardPrompts = [&] {
     return currentPrompts().source.fromKeyboard();
   };
+  bool settingsKeyboardLayout = keyboardPrompts();
+  auto syncSettingsLayout = [&] {
+    const bool keyboard = keyboardPrompts();
+    if (keyboard != settingsKeyboardLayout) {
+      settingRow = ui::remapSettingRow(settingCategory, settingRow,
+                                       settingsKeyboardLayout, keyboard);
+      settingsKeyboardLayout = keyboard;
+    }
+  };
+  auto currentSetting = [&] {
+    syncSettingsLayout();
+    return ui::settingAt(settingCategory,
+                         coreRefreshFocused ? ui::kSettingsRefreshControlId
+                                            : settingRow,
+                         settingsKeyboardLayout);
+  };
+  auto beginBindingCapture = [&](config::InputAction action) {
+    bindingCapture = BindingCapture{
+        action, static_cast<std::size_t>(
+                    std::clamp(settings.bindingsPlayer, 0, 1))};
+  };
   // Cycling assigns the pad for the port currently being edited, skipping the
   // pad that already belongs to the other player.
   auto cycleController = [&](int direction) {
@@ -765,12 +785,13 @@ int Application::run(int argc, char **argv) {
 #endif
 
   auto applySetting = [&](int direction) {
-    if (settingCategory == 3 && settingRow == 2)
+    const ui::SettingId id = currentSetting();
+    if (id == ui::SettingId::ActiveController)
       cycleController(direction);
-    else
-      ui::changeSetting(settings, settingCategory, settingRow, direction,
-                        keyboardPrompts());
-    if (settingCategory == 1) {
+    else if (!ui::changeSetting(settings, id, direction))
+      return;
+    syncSettingsLayout();
+    if (id == ui::SettingId::Fullscreen) {
       SDL_SetWindowFullscreen(
           window, settings.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
     }
@@ -802,8 +823,13 @@ int Application::run(int argc, char **argv) {
   // an install finishes, and on demand.
   auto refreshCoreRows = [&] {
     coreRows.clear();
-    for (game::GamePlatform platform : kInstallerPlatforms) {
+    for (int row = 0; row < ui::settingRowCount(5, true); ++row) {
+      const auto target = ui::settingCore(ui::settingAt(5, row, true));
+      if (!target)
+        continue;
+      const game::GamePlatform platform = *target;
       ui::CoreRow entry;
+      entry.target = platform;
       entry.platform = std::string(game::platformDescriptor(platform).displayName);
       const auto status = coreManager.inspect(platform);
       entry.core = status.libraryName;
@@ -819,12 +845,10 @@ int Application::run(int argc, char **argv) {
       coreRows.push_back(entry);
     }
   };
-  auto startCoreInstall = [&](int row) {
-    if (coreManager.busy() || row < 0 ||
-        row >= static_cast<int>(std::size(kInstallerPlatforms))) {
+  auto startCoreInstall = [&](game::GamePlatform platform) {
+    if (coreManager.busy())
       return;
-    }
-    const auto outcome = coreManager.startInstall(kInstallerPlatforms[row]);
+    const auto outcome = coreManager.startInstall(platform);
     if (!outcome.ok) {
       std::fprintf(stderr, "core install: %s\n", outcome.message.c_str());
       showToast(i18n::TextId::CoreInstallFailedBanner);
@@ -1114,14 +1138,14 @@ int Application::run(int argc, char **argv) {
   // Choosing a platform never downloads anything. The confirm key installs a
   // missing core and shows the details of an installed one, so a stray press on
   // the page cannot cost a multi-megabyte download it already has.
-  auto activateCoreRow = [&](int row) {
-    if (coreManager.busy() || row < 0 ||
-        row >= static_cast<int>(coreRows.size())) {
+  auto activateCore = [&](game::GamePlatform platform) {
+    const auto found = std::find_if(coreRows.begin(), coreRows.end(),
+        [&](const ui::CoreRow &entry) { return entry.target == platform; });
+    if (coreManager.busy() || found == coreRows.end())
       return;
-    }
-    const ui::CoreRow &entry = coreRows[static_cast<std::size_t>(row)];
+    const ui::CoreRow &entry = *found;
     if (!entry.installed) {
-      startCoreInstall(row);
+      startCoreInstall(platform);
       return;
     }
     std::string details = entry.platform + "  " + entry.core;
@@ -1135,6 +1159,7 @@ int Application::run(int argc, char **argv) {
   // keyboard and the pad both drive this one implementation, so the button
   // needs no special case and the two devices cannot drift apart.
   auto currentSettingsControls = [&] {
+    syncSettingsLayout();
     ui::FocusGrid grid =
         ui::settingsControls(settingCategory, keyboardPrompts());
     grid.list(0).focusIndex(settingCategory);
@@ -1183,33 +1208,23 @@ int Application::run(int argc, char **argv) {
   // What enter does on the focused row -- or on the footer's action button,
   // which names exactly this. One implementation, so the two cannot drift.
   auto activateSettingsRow = [&] {
-    if (coreRefreshFocused) {
+    const ui::SettingId id = currentSetting();
+    if (id == ui::SettingId::RefreshCores) {
       refreshCoreRows();
-      return;
-    }
-    if (settingCategory == 5) {
-      activateCoreRow(settingRow);
-      return;
-    }
-    if (settingCategory == 4) {
-      if (settingRow == 1) {
-        // The scan reports through the toast, and the toast belongs to the
-        // shelf, so the player lands where the result is visible.
-        scanRomFolders();
-        screen = Screen::Home;
-        homeFocus = ui::HomeFocus::Cards;
-      }
-      return;
-    }
-    if (settingCategory == 3 && settingRow >= 4 &&
-        settingRow < 4 + static_cast<int>(config::kInputActionCount)) {
-      bindingCapture = true;
-      return;
-    }
-    if (settingCategory == 7)
+    } else if (const auto platform = ui::settingCore(id)) {
+      activateCore(*platform);
+    } else if (id == ui::SettingId::ScanRoms) {
+      // The scan reports through the shelf's toast.
+      scanRomFolders();
+      screen = Screen::Home;
+      homeFocus = ui::HomeFocus::Cards;
+    } else if (const auto action = ui::settingBinding(id)) {
+      beginBindingCapture(*action);
+    } else if (id == ui::SettingId::CheckForUpdates) {
       triggerUpdate();
-    else
+    } else {
       applySetting(1);
+    }
   };
   auto settingsFooter = [&] {
     return ui::settingsFooterHints(settingCategory, settingRow, coreRows,
@@ -1219,7 +1234,7 @@ int Application::run(int argc, char **argv) {
   auto settingsNavigate = [&](SettingsNav nav) {
     ui::FocusGrid grid = currentSettingsControls();
     if (nav == SettingsNav::Cancel) {
-      bindingCapture = false;
+      bindingCapture.reset();
       if (grid.listIndex() == 0) {
         screen = Screen::Home;
         return;
@@ -1850,6 +1865,7 @@ int Application::run(int argc, char **argv) {
   };
 
   while (running) {
+    syncSettingsLayout();
     bool menuDirty = false;
     if (const auto outcome = coreManager.poll()) {
       if (!outcome->ok)
@@ -1923,6 +1939,8 @@ int Application::run(int argc, char **argv) {
                       settings.input.analogDeadZone)) {
         lastInputDevice = config::InputDeviceKind::Controller;
       }
+
+      syncSettingsLayout();
 
       if (event.type == SDL_QUIT) {
         if (quitConfirm) {
@@ -2090,14 +2108,14 @@ int Application::run(int argc, char **argv) {
       }
 
       if (screen == Screen::Settings && bindingCapture) {
-        const std::size_t player =
-            static_cast<std::size_t>(std::clamp(settings.bindingsPlayer, 0, 1));
+        const std::size_t player = bindingCapture->player;
+        const std::size_t index =
+            static_cast<std::size_t>(bindingCapture->action);
         if (event.type == SDL_KEYDOWN && event.key.repeat == 0) {
           const bool escape = event.key.keysym.sym == SDLK_ESCAPE;
           // Player 1 is the port with a keyboard; on player 2's page a key has
           // nothing to bind, so the capture waits for a pad button instead.
           if (player == 0 && !escape) {
-            const std::size_t index = static_cast<std::size_t>(settingRow - 4);
             config::keyboardBindings(settings.input, player)[index] =
                 event.key.keysym.sym;
             saveSettings(settings);
@@ -2105,19 +2123,20 @@ int Application::run(int argc, char **argv) {
               session.runtime()->setInputBindings(settings.input);
           }
           if (player == 0 || escape)
-            bindingCapture = false;
+            bindingCapture.reset();
           continue;
         }
         if (event.type == SDL_CONTROLLERBUTTONDOWN) {
-          const std::size_t index = static_cast<std::size_t>(settingRow - 4);
           config::controllerBindings(settings.input, player)[index] =
               static_cast<SDL_GameControllerButton>(event.cbutton.button);
           saveSettings(settings);
           if (session.runtime())
             session.runtime()->setInputBindings(settings.input);
-          bindingCapture = false;
+          bindingCapture.reset();
           continue;
         }
+        // A pending capture owns input; pointer movement cannot retarget it.
+        continue;
       }
 
       if (event.type == SDL_KEYDOWN && event.key.repeat == 0 &&
@@ -2616,16 +2635,12 @@ int Application::run(int argc, char **argv) {
             settingRow = clickedRow;
             coreRefreshFocused = false;
             settingsRailFocus = false;
-            if (settingCategory == 3 && settingRow >= 4 &&
-                settingRow < 4 + static_cast<int>(config::kInputActionCount)) {
-              bindingCapture = true;
-            } else if (settingCategory == 5) {
-              // A single click only moves the cursor: the list never starts a
-              // download behind the player's back.
+            if (ui::settingCore(currentSetting())) {
+              // Selecting a core never starts a download behind the player.
               if (event.button.clicks >= 2)
-                activateCoreRow(clickedRow);
+                activateSettingsRow();
             } else {
-              applySetting(1);
+              activateSettingsRow();
             }
           }
         }
@@ -2811,6 +2826,8 @@ int Application::run(int argc, char **argv) {
         break;
       }
     }
+
+    syncSettingsLayout();
 
     // Everything the tilt produced has been handled above; a stick that is still
     // held keeps stepping the menu here, because no further axis event arrives.
@@ -3012,7 +3029,7 @@ int Application::run(int argc, char **argv) {
                         ui::accentColor(settings.accent), &coverCache);
     } else if (screen == Screen::Settings) {
       ui::drawSettings(renderer, settings, settingCategory, settingRow,
-                       bindingCapture, activeControllerName(),
+                       bindingCapture.has_value(), activeControllerName(),
                        resolvedControllerStyle(), coreRows, prompts,
                        settingsRailFocus, focusOpacity, coreRefreshFocused);
     } else if (selectedEntryAvailable()) {
