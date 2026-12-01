@@ -15,6 +15,7 @@
 #include <vector>
 
 void testGameControls(const char *fontPath);
+void testUiInteractions();
 
 namespace {
 void check(bool result, const char *message) {
@@ -61,6 +62,7 @@ int main(int argc, char **argv) {
   check(argc == 2, "Font path required");
   check(SDL_Init(SDL_INIT_VIDEO) == 0, SDL_GetError());
   check(initializeTextRenderer(argv[1]), "Font initialization failed");
+  testUiInteractions();
   check(textWidth("", 1) == 0, "Empty text width");
   check(textWidth("Read me", 1) > 42,
         "Body text should no longer use tiny bitmap font");
@@ -659,7 +661,10 @@ int main(int argc, char **argv) {
       "ENTER", "ESC", "TAB", "ENTER", "LEFT/RIGHT", ".", "S",
       launcher::config::PromptSource::keyboard()};
   drawGameManagementOverlay(
-      managementRenderer, managementEntry, 0, ManagementDialog::Menu, 0, false,
+      managementRenderer, managementEntry,
+      managementActions(managementEntry, false,
+                        launcher::i18n::Language::English),
+      ManagementDialog::Menu, 0, false,
       launcher::i18n::Language::English, teal);
   SDL_RenderPresent(managementRenderer);
   const auto *managementRow = reinterpret_cast<const Uint32 *>(
@@ -683,7 +688,9 @@ int main(int argc, char **argv) {
   fill(managementRenderer, 0, 0, kCanvasWidth, kCanvasHeight,
        {0, 0, 0, 255});
   const std::array<StateSlotView, kStateSlotCount> pauseSlots{};
-  drawPauseMenu(managementRenderer, "F-1 Race", false, 0, 0, pauseSlots, {}, 0,
+  drawPauseMenu(managementRenderer, "F-1 Race",
+                pauseActions(false, launcher::i18n::Language::English),
+                0, pauseSlots, {}, 0,
                 launcher::i18n::Language::English, managementPrompts, teal);
   SDL_RenderPresent(managementRenderer);
   const auto *pauseFocusRow = reinterpret_cast<const Uint32 *>(
@@ -768,23 +775,28 @@ int main(int argc, char **argv) {
     for (const auto language : {launcher::i18n::Language::English,
                                 launcher::i18n::Language::SimplifiedChinese}) {
       clearPreview();
-      drawGameManagementOverlay(managementRenderer, managementEntry, 0,
+      drawGameManagementOverlay(managementRenderer, managementEntry,
+          managementActions(managementEntry, false, language),
           ManagementDialog::Menu, 0, false, language, accent);
       check(pixelEquals(1160, 340, accent) && pixelEquals(1000, 313, kFocusColor),
             "Management rows retain every theme accent and the system focus ring");
       clearPreview();
-      drawGameManagementOverlay(managementRenderer, managementEntry, 3,
+      auto destructiveActions = managementActions(managementEntry, false, language);
+      destructiveActions.focus(3);
+      drawGameManagementOverlay(managementRenderer, managementEntry, destructiveActions,
           ManagementDialog::Menu, 0, false, language, accent);
       check(pixelEquals(1180, 510, {255, 157, 150, 255}),
             "Destructive selections retain semantic red across themes");
       clearPreview();
-      drawGameManagementOverlay(managementRenderer, managementEntry, 0,
+      drawGameManagementOverlay(managementRenderer, managementEntry,
+          managementActions(managementEntry, false, language),
           ManagementDialog::Info, 0, false, language, accent);
       check(pixelEquals(850, 520, accent) && pixelEquals(640, 494, kFocusColor),
             "The Info Back button has the active accent and focus ring");
       for (int choice = 0; choice < 2; ++choice) {
         clearPreview();
-        drawGameManagementOverlay(managementRenderer, managementEntry, 0,
+        drawGameManagementOverlay(managementRenderer, managementEntry,
+          managementActions(managementEntry, false, language),
             ManagementDialog::ConfirmRemoveRom, choice, false, language, accent);
         check(pixelEquals(470 + 198 * choice, 426, accent) &&
                    pixelEquals(500 + 289 * choice, 395, kFocusColor),
@@ -796,7 +808,8 @@ int main(int argc, char **argv) {
               "Quit confirmation choices keep their accent and ring");
       }
       clearPreview();
-      drawPauseMenu(managementRenderer, "F-1 Race", false, 0, 0, pauseSlots, {}, 0,
+      drawPauseMenu(managementRenderer, "F-1 Race",
+                    pauseActions(false, language), 0, pauseSlots, {}, 0,
                     language, managementPrompts, accent);
       check(pixelEquals(1170, 357, accent) && pixelEquals(1000, 339, kFocusColor),
             "Pause actions retain theme accent and focus ring");

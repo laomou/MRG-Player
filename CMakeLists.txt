@@ -277,6 +277,7 @@ add_executable(mrg-player
   src/library/RomScanner.cpp
   src/runtime/RuntimeRegistry.cpp
   src/model/Game.cpp
+  src/ui/ActionList.cpp
   src/ui/Controls.cpp
   src/ui/CoverCache.cpp
   src/ui/Dialog.cpp
@@ -288,6 +289,7 @@ add_executable(mrg-player
   src/ui/PauseMenuScreen.cpp
   src/ui/Primitives.cpp
   src/ui/Row.cpp
+  src/ui/SettingsPage.cpp
   src/ui/SettingsScreen.cpp
   src/util/Image.cpp
   src/util/PngWriter.cpp
@@ -565,7 +567,9 @@ endif()
 if(BUILD_TESTING)
   add_executable(ui-rendering-test
     tests/UiRenderingTest.cpp
+    tests/UiInteractionsTest.cpp
     tests/GameControlsTest.cpp
+    src/ui/ActionList.cpp
     src/ui/Controls.cpp
     src/ui/Primitives.cpp
     src/ui/Row.cpp
@@ -574,6 +578,7 @@ if(BUILD_TESTING)
     src/ui/Dialog.cpp
     src/ui/PauseMenuScreen.cpp
     src/ui/GameManagementScreen.cpp
+    src/ui/SettingsPage.cpp
     src/ui/SettingsScreen.cpp
     src/model/Game.cpp
     src/library/GameLibrary.cpp

@@ -94,9 +94,28 @@ void drawSidebar(SDL_Renderer *renderer, const PauseLayout &layout,
 
 } // namespace
 
+ActionList pauseActions(bool directGame, i18n::Language language) {
+  std::array<TextId, kPauseActionCount> labels{
+      TextId::ResumeGame, TextId::SaveState, TextId::LoadState,
+      TextId::ConsoleReset, TextId::Display, TextId::CoreOptions,
+      TextId::ControlHelp, TextId::ReturnToLibrary};
+  if (directGame)
+    labels.back() = TextId::Quit;
+  std::vector<ActionItem> items;
+  for (int id = 0; id < kPauseActionCount; ++id)
+    items.push_back({id, tr(labels[id], language), {}});
+  ActionRowStyle style;
+  style.radius = 16.0f;
+  style.textInset = 20.0f;
+  style.idlePlate = {255, 255, 255, 16};
+  ActionList list;
+  list.update(pauseLayout().actions, std::move(items), style);
+  return list;
+}
+
 void drawPauseMenu(
-    SDL_Renderer *renderer, std::string_view gameTitle, bool directGame,
-    int selectedAction,
+    SDL_Renderer *renderer, std::string_view gameTitle,
+    const ActionList &actions,
     int stateSlot,
     const std::array<StateSlotView, kStateSlotCount> &slots,
     std::string_view feedback, Uint64 feedbackUntil, i18n::Language language,
@@ -163,25 +182,7 @@ void drawPauseMenu(
            accent);
     }
   }
-  std::array<TextId, kPauseActionCount> labels{
-      TextId::ResumeGame,  TextId::SaveState,   TextId::LoadState,
-      TextId::ConsoleReset, TextId::Display,    TextId::CoreOptions,
-      TextId::ControlHelp, TextId::ReturnToLibrary};
-  if (directGame)
-    labels.back() = TextId::Quit;
-  // No key glyphs here. Nothing in this menu is a keyboard shortcut -- every
-  // row is picked with the d-pad and confirmed -- and the handheld build has no
-  // keyboard at all, so the circle letters only promised keys that are not
-  // there. The footer keeps the two prompts that do exist on the device.
-  for (int action = 0; action < kPauseActionCount; ++action) {
-    ActionRowStyle style;
-    style.selected = action == selectedAction;
-    style.radius = 16.0f;
-    style.textInset = 20.0f;
-    style.idlePlate = {255, 255, 255, 16};
-    drawActionRow(renderer, layout.actions.item(action),
-                  tr(labels[action], language), {}, accent, style);
-  }
+  actions.draw(renderer, accent);
 
   // No key legend under the list: CONTINUE and the leave action are rows of
   // their own, so a strip naming the same two keys would repeat them.
