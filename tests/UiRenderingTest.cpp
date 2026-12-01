@@ -1,3 +1,4 @@
+#include "input/SettingsRepeat.hpp"
 #include "ui/Dialog.hpp"
 #include "ui/GameManagementScreen.hpp"
 #include "ui/HomeScreen.hpp"
@@ -489,6 +490,35 @@ int main(int argc, char **argv) {
         "A 2x display still maps the window centre onto the canvas centre");
   setWindowSize(0, 0);
   setOutputSize(1280, 720);
+
+  // A held stick drives both columns even when SDL sends no more axis events.
+  for (const int column : {0, 1}) {
+    using Direction = launcher::input::SettingsDirection;
+    launcher::input::SettingsRepeat repeat;
+    FocusGrid grid = settingsControls(0, false);
+    (void)grid.focusList(column);
+    const auto apply = [&](std::optional<Direction> direction) {
+      if (direction == Direction::Down)
+        (void)grid.moveVertical(1);
+    };
+    SDL_Event tilt{};
+    tilt.type = SDL_CONTROLLERAXISMOTION;
+    tilt.caxis.which = 10;
+    tilt.caxis.axis = SDL_CONTROLLER_AXIS_LEFTY;
+    tilt.caxis.value = 25000;
+    apply(repeat.handleEvent(tilt, 0));
+    check(grid.focusedId() == 1, "Stick tilt advances focus immediately");
+    apply(repeat.poll(349));
+    check(grid.focusedId() == 1, "Focus waits for the initial repeat delay");
+    apply(repeat.poll(350));
+    check(grid.focusedId() == 2, "Held stick advances focus without an event");
+    apply(repeat.poll(440));
+    check(grid.focusedId() == 3, "Held stick continues through setting rows");
+    tilt.caxis.value = 0;
+    apply(repeat.handleEvent(tilt, 441));
+    check(!repeat.poll(530) && grid.focusedId() == 3,
+          "Recenter ends continuous settings navigation");
+  }
 
   // Focus order is data, not code paths: the rail and the page are two columns
   // and the core page's refresh button is the first entry of the page column,
