@@ -271,7 +271,8 @@ int main() {
   ok &= check(rescanned.recordPlaySession(firstKey, 8, 90),
               "accumulate play time without regressing last-played timestamp");
   const int updatedIndex = rescanned.indexOf(firstKey);
-  ok &= check(updatedIndex == 0, "favorite game sorts before regular games");
+  ok &= check(updatedIndex == 0,
+              "favorite game is promoted ahead of regular title order");
   ok &= check(updatedIndex >= 0 && rescanned.entries()[updatedIndex].favorite,
               "favorite flag is visible in library entry");
   ok &= check(updatedIndex >= 0 &&
@@ -281,6 +282,17 @@ int main() {
                   rescanned.entries()[updatedIndex].playSeconds == 50 &&
                   rescanned.entries()[updatedIndex].lastPlayed == 100,
               "play metadata accumulates and keeps latest timestamp");
+
+  const auto regularKey = rescanned.entries()[1].key();
+  ok &= check(rescanned.setFavorite(regularKey, true),
+              "promote a second title into the favorite group");
+  ok &= check(rescanned.entries()[0].favorite &&
+                  rescanned.entries()[1].favorite &&
+                  rescanned.entries()[0].title == "alpha" &&
+                  rescanned.entries()[1].title == "Custom % Name",
+              "multiple favorites stay alphabetized by display title");
+  ok &= check(rescanned.setFavorite(regularKey, false),
+              "restore the regular title after ordering check");
   GameLibrary metadataReload(managed.string());
   ok &= check(metadataReload.initialize(), "reload library metadata from disk");
   const int reloadedIndex = metadataReload.indexOf(firstKey);

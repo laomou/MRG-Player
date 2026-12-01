@@ -172,14 +172,22 @@ void testGameCards() {
   const auto prompts = config::inputPrompts(
       config::InputDeviceKind::KeyboardMouse, config::ControllerStyle::Xbox);
   TestCovers covers;
+  check(homeSlotCount(games) == 11,
+        "Empty Home keeps ten placeholders followed by More");
+  check(homeMoreSlot(games) == 10,
+        "Empty Home keeps More after the ten placeholders");
   drawHome(renderer, 0, 0, {}, 0, i18n::Language::English, games,
            prompts, HomeFocus::Cards, 0, 0, 1, accentColor(0), &covers);
   snapshot("empty-home");
+  drawHome(renderer, 8, 0, {}, 0, i18n::Language::English, games,
+           prompts, HomeFocus::Cards, 0, 0, 1, accentColor(0), &covers);
+  snapshot("empty-home-last-page");
   drawMoreGames(renderer, games, {}, 0, 0, i18n::Language::English,
                 prompts, 1, accentColor(0), &covers);
   snapshot("empty-wall");
   check(covers.requests == 0, "Empty slots do not request cover art");
 
+  game::GameKey favoriteKey;
   for (int i = 0; i < 20; ++i) {
     std::vector<unsigned char> rom(16 + 16384,
                                     static_cast<unsigned char>(i));
@@ -195,9 +203,13 @@ void testGameCards() {
     check(games.setCustomTitle(*result.key, i % 2 == 0
               ? "A very long game title that must fit inside its own card"
               : "超级游戏 中文标题"), "Set long and CJK fixture titles");
-    if (i == 0)
-      check(games.setFavorite(*result.key, true), "Set fixture favorite");
+    if (i == 1) {
+      favoriteKey = *result.key;
+      check(games.setFavorite(favoriteKey, true), "Set fixture favorite");
+    }
   }
+  check(games.recordPlaySession(favoriteKey, 1, 100),
+        "Give the favorite a newer play time than alphabetic entries");
   // A deterministic opaque cover makes dimming, badges and title scrims
   // measurable without fetching or decoding real box art.
   SDL_Surface *art = SDL_CreateRGBSurfaceWithFormat(
@@ -207,7 +219,15 @@ void testGameCards() {
   SDL_Texture *texture = SDL_CreateTextureFromSurface(renderer, art);
   SDL_FreeSurface(art);
   check(texture != nullptr, SDL_GetError());
-  const auto order = recentOrder(games);
+  check(homeSlotCount(games) == 11,
+        "Overflowing Home keeps ten slots followed by More");
+  check(homeMoreSlot(games) == 10,
+        "More follows the ten fixed game slots");
+  const auto order = alphabeticalOrder(games);
+  check(!games.entries()[order.front()].favorite,
+        "More title order ignores Home favorite priority");
+  check(games.entries()[order.front()].title.rfind("A ", 0) == 0,
+        "More title order ignores last-played priority");
   for (const auto language : {i18n::Language::English,
                                i18n::Language::SimplifiedChinese}) {
     for (int withArt = 0; withArt < 2; ++withArt) {

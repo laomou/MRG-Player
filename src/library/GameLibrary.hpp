@@ -63,6 +63,8 @@ public:
                         const runtime::VideoOptions &options);
   bool clearVideoOverride(const game::GameKey &key);
 
+  // Favorites lead the shelf; each priority group is ordered case-insensitively
+  // by display title. Platform and identity only break equal-title ties.
   [[nodiscard]] const std::vector<GameEntry> &entries() const noexcept;
   [[nodiscard]] std::size_t slotCount() const noexcept;
   [[nodiscard]] const std::string &directory() const noexcept;

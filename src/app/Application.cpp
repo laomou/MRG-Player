@@ -892,10 +892,10 @@ int Application::run(int argc, char **argv) {
     return true;
   };
   // The shelf ends on a tile, not on a game: confirming there opens the cover
-  // wall instead of starting a ROM. The wall is ordered by when a game was
-  // last played, so its cursor needs the order it was built from.
+  // wall instead of starting a ROM. The wall has its own title order, so its
+  // cursor remains an index into the order from which the page was built.
   auto enterMoreGames = [&] {
-    moreOrder = ui::recentOrder(gameLibrary);
+    moreOrder = ui::alphabeticalOrder(gameLibrary);
     moreCursor = 0;
     screen = Screen::More;
   };
@@ -994,7 +994,7 @@ int Application::run(int argc, char **argv) {
   // Rebuild the wall's recent order and keep the cursor on one game: the
   // order changes when a game is played, favourited or removed.
   auto keepMoreCursor = [&](const game::GameKey &key) {
-    moreOrder = ui::recentOrder(gameLibrary);
+    moreOrder = ui::alphabeticalOrder(gameLibrary);
     moreCursor = 0;
     for (std::size_t i = 0; i < moreOrder.size(); ++i) {
       if (gameLibrary.entries()[moreOrder[i]].key() == key) {
@@ -1506,9 +1506,8 @@ int Application::run(int argc, char **argv) {
     selectedGame = static_cast<int>(moreOrder[static_cast<std::size_t>(moreCursor)]);
     (void)openManagement(ui::ManagementDialog::Menu, Screen::More);
   };
-  // The drawer speaks for the page it covers. The shelf drops the favourite
-  // row, because favourites only order the library, so its rows map to the
-  // last three actions.
+  // The shelf keeps its drawer to the three local maintenance actions. The
+  // complete wall also lets a game be promoted into Home by favoriting it.
   auto managementShowsFavorite = [&] {
     return managementOrigin != Screen::Home;
   };
@@ -2897,7 +2896,7 @@ int Application::run(int argc, char **argv) {
         homeFocus = ui::HomeFocus::Cards;
         homePill = 1;
         selectedGame = std::max(0, ui::homeMoreSlot(gameLibrary));
-        moreOrder = ui::recentOrder(gameLibrary);
+        moreOrder = ui::alphabeticalOrder(gameLibrary);
         moreCursor = 0;
         screen = Screen::More;
       } else if (!smokeHomeQuit) {
