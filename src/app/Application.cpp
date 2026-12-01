@@ -1078,6 +1078,18 @@ int Application::run(int argc, char **argv) {
       directory.pop_back();
     return directory;
   };
+  // A refusal has to say which guard refused: busy, an empty directory, or a
+  // version the check never stored. Without this the banner only said "did not
+  // start", which is true of every one of them.
+  auto updateDiagnostics = [&] {
+    const std::string bundled = config::certificateBundlePath();
+    return std::string("busy=") + (updater.busy() ? "1" : "0") +
+           " pak=" + std::to_string(currentPakDirectory().size()) +
+           " work=" +
+           std::to_string(config::dataSubdirectory("update", "").size()) +
+           " ca=" + std::to_string(bundled.size()) +
+           " phase=" + std::to_string(static_cast<int>(updateStatus.phase));
+  };
   auto triggerUpdate = [&] {
     util::Updater::Paths paths;
     paths.pakDirectory = currentPakDirectory();
@@ -1087,7 +1099,7 @@ int Application::run(int argc, char **argv) {
     switch (updateStatus.phase) {
     case util::UpdatePhase::Available:
       if (!updater.startInstall(bundle, insecure))
-        showBanner("The update did not start", 3000);
+        showBanner(updateDiagnostics(), 5000);
       break;
     case util::UpdatePhase::Staged: {
       std::string script;
@@ -1108,7 +1120,7 @@ int Application::run(int argc, char **argv) {
       if (updater.startCheck(MRG_VERSION, paths, bundle, insecure))
         showBanner("Checking for updates...", 3000);
       else
-        showBanner("The check did not start", 3000);
+        showBanner(updateDiagnostics(), 5000);
       break;
     }
   };
