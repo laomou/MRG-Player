@@ -38,16 +38,36 @@ SDL_Event key(bool down, SDL_Keycode code, bool repeat = false) {
 int main() {
   using namespace launcher;
   using D = input::SettingsDirection;
+  // Exercise all four stick directions with just one event per hold.
+  for (const int index : {SDL_CONTROLLER_AXIS_LEFTX,
+                          SDL_CONTROLLER_AXIS_LEFTY}) {
+    for (const int sign : {-1, 1}) {
+      input::SettingsRepeat held;
+      const D expected = index == SDL_CONTROLLER_AXIS_LEFTX
+                             ? (sign < 0 ? D::Decrease : D::Increase)
+                             : (sign < 0 ? D::Up : D::Down);
+      check(held.handleEvent(axis(10, index, sign * 25000), 0) == expected,
+            "every stick direction acts immediately");
+      check(!held.poll(319), "all directions wait 320ms like Home");
+      check(held.poll(320) == expected, "all directions repeat at 320ms");
+      check(!held.poll(469), "all directions wait 150ms between repeats");
+      check(held.poll(470) == expected, "all directions repeat at 470ms");
+      check(held.poll(620) == expected, "all directions keep repeating");
+      held.handleEvent(axis(10, index, 0), 621);
+      check(!held.poll(770), "recenter stops every stick direction");
+    }
+  }
+
   input::SettingsRepeat repeat;
   check(!repeat.poll(0), "idle must not repeat");
   check(repeat.handleEvent(key(true, SDLK_DOWN), 0) == D::Down,
         "first key press is immediate, including tick zero");
   check(!repeat.handleEvent(key(true, SDLK_DOWN, true), 100),
         "OS keyboard repeat must not double step");
-  check(!repeat.poll(349), "initial delay is 350ms");
-  check(repeat.poll(350) == D::Down, "first timed step");
-  check(!repeat.poll(439), "interval is 90ms");
-  check(repeat.poll(440) == D::Down, "second timed step");
+  check(!repeat.poll(319), "initial delay is 320ms");
+  check(repeat.poll(320) == D::Down, "first timed step");
+  check(!repeat.poll(469), "interval is 150ms");
+  check(repeat.poll(470) == D::Down, "second timed step");
   check(repeat.poll(10000) == D::Down, "late frame steps once");
   check(!repeat.poll(10000), "late frame must not catch up in a burst");
   repeat.handleEvent(key(false, SDLK_DOWN), 10001);
@@ -57,11 +77,11 @@ int main() {
   check(repeat.handleEvent(axis(10, SDL_CONTROLLER_AXIS_LEFTY, 25000), 0)
             == D::Down,
         "downward tilt moves focus immediately");
-  check(!repeat.poll(349), "held stick respects initial delay");
-  check(repeat.poll(350) == D::Down, "held stick moves again at 350ms");
-  check(repeat.poll(440) == D::Down, "held stick keeps moving at 440ms");
-  check(repeat.poll(530) == D::Down, "held stick keeps moving at 530ms");
-  repeat.handleEvent(axis(10, SDL_CONTROLLER_AXIS_LEFTY, 0), 531);
+  check(!repeat.poll(319), "held stick respects initial delay");
+  check(repeat.poll(320) == D::Down, "held stick moves again at 320ms");
+  check(repeat.poll(470) == D::Down, "held stick keeps moving at 470ms");
+  check(repeat.poll(620) == D::Down, "held stick keeps moving at 620ms");
+  repeat.handleEvent(axis(10, SDL_CONTROLLER_AXIS_LEFTY, 0), 621);
   check(!repeat.poll(1000), "recenter stops continuous focus movement");
 
   // Diagonal jitter must not masquerade as four separate presses.
@@ -70,22 +90,22 @@ int main() {
   check(!repeat.handleEvent(axis(10, 1, 25000), 1), "latch first axis");
   check(!repeat.handleEvent(axis(10, 0, 25001), 2), "ignore X jitter");
   check(!repeat.handleEvent(axis(10, 1, 25001), 3), "ignore Y jitter");
-  check(!repeat.poll(349), "jitter must not bypass delay");
-  check(repeat.poll(350) == D::Increase, "jitter must not reset delay");
+  check(!repeat.poll(319), "jitter must not bypass delay");
+  check(repeat.poll(320) == D::Increase, "jitter must not reset delay");
   repeat.handleEvent(axis(10, 0, 0), 400);
-  check(repeat.poll(440) == D::Down, "transfer axis without immediate burst");
-  repeat.handleEvent(axis(10, 1, 0), 441);
+  check(repeat.poll(470) == D::Down, "transfer axis without immediate burst");
+  repeat.handleEvent(axis(10, 1, 0), 471);
   check(!repeat.poll(1000), "full recenter stops repeat");
 
   repeat.handleEvent(axis(10, 1, 25000), 0);
   repeat.handleEvent(axis(20, 1, 0), 100);
-  check(repeat.poll(350) == D::Down, "other controller center is unrelated");
-  check(repeat.handleEvent(axis(10, 1, -25000), 351) == D::Up,
+  check(repeat.poll(320) == D::Down, "other controller center is unrelated");
+  check(repeat.handleEvent(axis(10, 1, -25000), 321) == D::Up,
         "reversal is a fresh direction");
   repeat.reset();
   repeat.handleEvent(button(10, true, SDL_CONTROLLER_BUTTON_DPAD_DOWN), 0);
   repeat.handleEvent(button(20, false, SDL_CONTROLLER_BUTTON_DPAD_DOWN), 100);
-  check(repeat.poll(350) == D::Down, "other controller release is unrelated");
+  check(repeat.poll(320) == D::Down, "other controller release is unrelated");
   repeat.handleEvent(button(10, false, SDL_CONTROLLER_BUTTON_DPAD_DOWN), 400);
   check(!repeat.poll(1000), "owner release stops repeat");
 
@@ -96,9 +116,9 @@ int main() {
     e.type = type;
     e.cdevice.which = 20;
     repeat.handleEvent(e, 1);
-    check(repeat.poll(350) == D::Down, "unrelated unplug keeps repeat");
+    check(repeat.poll(320) == D::Down, "unrelated unplug keeps repeat");
     e.cdevice.which = 10;
-    repeat.handleEvent(e, 351);
+    repeat.handleEvent(e, 321);
     check(!repeat.poll(1000), "owner unplug stops repeat");
   }
   for (const Uint32 type : {SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN,
@@ -107,23 +127,23 @@ int main() {
     SDL_Event e{};
     e.type = type;
     repeat.handleEvent(e, 1);
-    check(!repeat.poll(350), "all mouse input stops repeat");
+    check(!repeat.poll(320), "all mouse input stops repeat");
   }
   repeat.handleEvent(key(true, SDLK_DOWN), 0);
   SDL_Event lost{};
   lost.type = SDL_WINDOWEVENT;
   lost.window.event = SDL_WINDOWEVENT_FOCUS_LOST;
   repeat.handleEvent(lost, 1);
-  check(!repeat.poll(350), "focus loss stops repeat");
+  check(!repeat.poll(320), "focus loss stops repeat");
   repeat.handleEvent(key(true, SDLK_DOWN), 0);
   repeat.handleEvent(key(true, SDLK_RETURN), 1);
-  check(!repeat.poll(350), "confirmation stops repeat");
+  check(!repeat.poll(320), "confirmation stops repeat");
   repeat.handleEvent(key(true, SDLK_DOWN), 0);
   repeat.handleEvent(button(10, true, SDL_CONTROLLER_BUTTON_A), 1);
-  check(!repeat.poll(350), "controller confirmation stops repeat");
+  check(!repeat.poll(320), "controller confirmation stops repeat");
   repeat.handleEvent(key(true, SDLK_DOWN), 0);
   repeat.reset();
-  check(!repeat.poll(350), "leaving settings or entering modal resets repeat");
+  check(!repeat.poll(320), "leaving settings or entering modal resets repeat");
 
   // Logical aliases must release only the physical key that owns the timer.
   const auto bindings = config::defaultInputBindings();
@@ -131,12 +151,12 @@ int main() {
   check(repeat.handleEvent(key(true, SDLK_DOWN), 0, mapped) == D::Down,
         "launcher translation reaches navigation");
   repeat.handleEvent(key(false, SDLK_s), 1, SDLK_DOWN);
-  check(repeat.poll(350) == D::Down, "alias release must not cancel owner");
-  repeat.handleEvent(key(false, SDLK_DOWN), 351, SDLK_DOWN);
+  check(repeat.poll(320) == D::Down, "alias release must not cancel owner");
+  repeat.handleEvent(key(false, SDLK_DOWN), 321, SDLK_DOWN);
   check(!repeat.poll(1000), "physical owner release cancels translated key");
   repeat.handleEvent(key(true, SDLK_j), 0, SDLK_DOWN);
-  check(repeat.poll(350) == D::Down, "custom direction binding repeats");
-  repeat.handleEvent(key(false, SDLK_j), 351, SDLK_UNKNOWN);
+  check(repeat.poll(320) == D::Down, "custom direction binding repeats");
+  repeat.handleEvent(key(false, SDLK_j), 321, SDLK_UNKNOWN);
   check(!repeat.poll(1000), "release works even if translation changes");
   std::puts("Settings repeat timing, ownership and cancellation: PASS");
 }

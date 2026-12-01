@@ -1,9 +1,8 @@
 #include "input/SettingsRepeat.hpp"
+#include "input/MenuRepeatTiming.hpp"
 
 namespace launcher::input {
 namespace {
-constexpr Uint64 kDelayMs = 350;
-constexpr Uint64 kIntervalMs = 90;
 constexpr int kStickThreshold = 22000;
 using Direction = SettingsDirection;
 
@@ -61,7 +60,7 @@ SettingsRepeat::press(Source source, SDL_JoystickID device, int code,
   device_ = device;
   code_ = code;
   direction_ = direction;
-  next_ = now + kDelayMs;
+  next_ = now + kMenuRepeatDelayMs;
   return direction_;
 }
 
@@ -164,7 +163,7 @@ SettingsRepeat::handleEvent(const SDL_Event &event, Uint64 now,
 std::optional<Direction> SettingsRepeat::poll(Uint64 now) {
   if (source_ == Source::Idle || now < next_)
     return std::nullopt;
-  next_ = now + kIntervalMs;
+  next_ = now + kMenuRepeatIntervalMs;
   return direction_;
 }
 

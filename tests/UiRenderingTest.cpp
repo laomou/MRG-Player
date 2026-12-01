@@ -508,15 +508,15 @@ int main(int argc, char **argv) {
     tilt.caxis.value = 25000;
     apply(repeat.handleEvent(tilt, 0));
     check(grid.focusedId() == 1, "Stick tilt advances focus immediately");
-    apply(repeat.poll(349));
+    apply(repeat.poll(319));
     check(grid.focusedId() == 1, "Focus waits for the initial repeat delay");
-    apply(repeat.poll(350));
+    apply(repeat.poll(320));
     check(grid.focusedId() == 2, "Held stick advances focus without an event");
-    apply(repeat.poll(440));
+    apply(repeat.poll(470));
     check(grid.focusedId() == 3, "Held stick continues through setting rows");
     tilt.caxis.value = 0;
-    apply(repeat.handleEvent(tilt, 441));
-    check(!repeat.poll(530) && grid.focusedId() == 3,
+    apply(repeat.handleEvent(tilt, 471));
+    check(!repeat.poll(620) && grid.focusedId() == 3,
           "Recenter ends continuous settings navigation");
   }
 

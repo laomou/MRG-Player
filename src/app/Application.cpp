@@ -24,6 +24,7 @@
 #include "config/Settings.hpp"
 #include "i18n/Localization.hpp"
 #include "input/BrickInput.hpp"
+#include "input/MenuRepeatTiming.hpp"
 #include "input/SettingsRepeat.hpp"
 #include "library/GameLibrary.hpp"
 #include "library/RomScanner.hpp"
@@ -1837,12 +1838,6 @@ int Application::run(int argc, char **argv) {
   std::uint64_t menuCoverRevision = 0;
   bool menuToastActive = false;
 
-  // How long a tilt has to be held before the selection steps again, and how
-  // often it steps after that. The tilt itself already stepped once, through
-  // the button or axis event it produced.
-  constexpr Uint64 kHeldMoveDelayMs = 320;
-  constexpr Uint64 kHeldMoveRepeatMs = 150;
-
   // Where the left stick points right now. Axis events stop arriving the moment
   // its value settles, so a held stick can only be seen by asking for it.
   auto menuStickDirection = [&]() -> int {
@@ -2824,7 +2819,7 @@ int Application::run(int argc, char **argv) {
             lastAxisMove = SDL_GetTicks64();
             // The frame loop keeps stepping while the stick stays tilted.
             heldMoveDirection = direction;
-            nextHeldMove = lastAxisMove + kHeldMoveDelayMs;
+            nextHeldMove = lastAxisMove + input::kMenuRepeatDelayMs;
           } else if (direction != 0 &&
                      event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
             if (screen == Screen::Management &&
@@ -2860,10 +2855,10 @@ int Application::run(int argc, char **argv) {
         heldMoveDirection = 0;
       } else if (stick != heldMoveDirection) {
         heldMoveDirection = stick;
-        nextHeldMove = now + kHeldMoveDelayMs;
+        nextHeldMove = now + input::kMenuRepeatDelayMs;
       } else if (now >= nextHeldMove) {
         stepMenuFromStick(stick);
-        nextHeldMove = now + kHeldMoveRepeatMs;
+        nextHeldMove = now + input::kMenuRepeatIntervalMs;
         menuDirty = true;
       }
     } else {
