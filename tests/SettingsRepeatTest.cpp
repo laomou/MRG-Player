@@ -158,7 +158,7 @@ int main() {
   check(repeat.poll(320) == D::Down, "custom direction binding repeats");
   repeat.handleEvent(key(false, SDLK_j), 321, SDLK_UNKNOWN);
   check(!repeat.poll(1000), "release works even if translation changes");
-  // Menu pages share the stick timing but never turn d-pad presses into repeat.
+  // Menu pages latch a press without emitting, then repeat it.
   input::SettingsRepeat menu;
   check(menu.handleMenuEvent(axis(10, SDL_CONTROLLER_AXIS_LEFTY, 25000), 0) ==
             D::Down,
@@ -168,10 +168,21 @@ int main() {
   check(menu.poll(470) == D::Down, "menu hold keeps repeating");
   menu.handleMenuEvent(axis(10, SDL_CONTROLLER_AXIS_LEFTY, 0), 471);
   check(!menu.poll(620), "menu recenter stops focus repeat");
+  // A held d-pad (and the handheld's stick, which arrives as one) is a single
+  // press: the page steps on the press itself, so the latch must stay silent
+  // and the timer must own the repeats.
   check(!menu.handleMenuEvent(
-            button(10, true, SDL_CONTROLLER_BUTTON_DPAD_DOWN), 0) &&
-            !menu.poll(320),
-        "menu d-pad stays one-shot");
+            button(10, true, SDL_CONTROLLER_BUTTON_DPAD_DOWN), 0),
+        "menu d-pad press must not step twice");
+  check(!menu.poll(319), "menu d-pad waits for the repeat delay");
+  check(menu.poll(320) == D::Down, "menu d-pad repeats while held");
+  check(menu.poll(470) == D::Down, "menu d-pad keeps repeating");
+  menu.handleMenuEvent(button(10, true, SDL_CONTROLLER_BUTTON_DPAD_RIGHT), 500);
+  check(!menu.poll(819), "a new d-pad direction restarts the delay");
+  check(menu.poll(820) == D::Right, "the repeat follows the latest direction");
+  menu.handleMenuEvent(button(10, false, SDL_CONTROLLER_BUTTON_DPAD_RIGHT),
+                       900);
+  check(!menu.poll(1000), "menu d-pad release stops repeat");
   check(menu.handleMenuEvent(axis(10, SDL_CONTROLLER_AXIS_LEFTX, -25000), 0) ==
             D::Decrease,
         "menu horizontal stick maps to left");

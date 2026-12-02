@@ -25,7 +25,6 @@
 #include "config/Settings.hpp"
 #include "i18n/Localization.hpp"
 #include "input/BrickInput.hpp"
-#include "input/MenuRepeatTiming.hpp"
 #include "input/SettingsRepeat.hpp"
 #include "library/GameLibrary.hpp"
 #include "library/RomScanner.hpp"
@@ -632,11 +631,6 @@ int Application::run(int argc, char **argv) {
   };
   Uint64 toastUntil = 0;
   std::string toastMessage;
-  Uint64 lastAxisMove = 0;
-  // A stick that is held still stops sending axis events, so the menus step it
-  // again from the frame loop; these carry the held direction and its next step.
-  Uint64 nextHeldMove = 0;
-  int heldMoveDirection = 0;
 #if defined(MRG_PLATFORM_TRIMUI)
   // The panel is the only input the handheld ships with, so the first screen
   // has to advertise its buttons before the player has touched anything.
@@ -1793,76 +1787,85 @@ int Application::run(int argc, char **argv) {
   std::uint64_t menuCoverRevision = 0;
   bool menuToastActive = false;
 
-  auto applyMenuStickDirection = [&](input::SettingsDirection direction) {
+  // One held direction drives every list. The press itself is the screen's
+  // first step, and this is called again by the repeat timer while the
+  // direction stays down: the handheld reports its stick as d-pad presses, so
+  // a single press is all a hold ever sends. `repeat` marks the timed ticks,
+  // which must not re-run a step that only makes sense once per press.
+  auto applyMenuStickDirection = [&](input::SettingsDirection direction,
+                                     bool repeat) {
     using Direction = input::SettingsDirection;
-    if (direction == Direction::Decrease || direction == Direction::Increase) {
-      const int step = direction == Direction::Decrease ? -1 : 1;
-      if (screen == Screen::More)
-        moveMoreCursor(step, 0);
-      else if (screen == Screen::Management &&
-               managementDialog == ui::ManagementDialog::Menu)
-        managementList.move(step);
-      else if (screen == Screen::Pause)
-        moveStateSlot(step);
+    int horizontal = 0;
+    if (direction == Direction::Left || direction == Direction::Decrease)
+      horizontal = -1;
+    else if (direction == Direction::Right || direction == Direction::Increase)
+      horizontal = 1;
+    int vertical = 0;
+    if (direction == Direction::Up)
+      vertical = -1;
+    else if (direction == Direction::Down)
+      vertical = 1;
+
+    if (quitConfirm) {
+      quitDialog.selectDirection(horizontal != 0 ? horizontal : vertical);
       return;
     }
-    const int vertical = direction == Direction::Up ? -1 : 1;
+    if (screen == Screen::Home) {
+      const bool onCards = homeFocus == ui::HomeFocus::Cards;
+      if (vertical < 0 && onCards) {
+        homeFocus = ui::HomeFocus::Pills;
+        // The handheld hides the library pill, so the ring lands on the one
+        // that is still there.
+        if (!ui::libraryPillVisible())
+          homePill = 1;
+      } else if (vertical > 0 && !onCards) {
+        homeFocus = ui::HomeFocus::Cards;
+      } else if (horizontal != 0 && onCards) {
+        ui::moveSelection(selectedGame, horizontal,
+                          ui::homeSlotCount(gameLibrary));
+      } else if (horizontal != 0 && !repeat && ui::libraryPillVisible()) {
+        // Choosing a pill is one step per press, not a rhythm.
+        homePill = 1 - homePill;
+      }
+      return;
+    }
     if (screen == Screen::More) {
-      moveMoreCursor(0, vertical);
+      moveMoreCursor(horizontal, vertical);
       return;
     }
     if (screen == Screen::Management) {
-      if (managementDialog == ui::ManagementDialog::Menu)
-        managementList.move(vertical);
+      if (managementDialog == ui::ManagementDialog::Menu) {
+        if (vertical != 0)
+          managementList.move(vertical);
+      } else if (managementDialog == ui::ManagementDialog::ConfirmRemoveRom ||
+                 managementDialog == ui::ManagementDialog::ConfirmDeleteSave) {
+        managementConfirm.selectDirection(horizontal != 0 ? horizontal
+                                                         : vertical);
+      }
       return;
     }
     if (screen != Screen::Pause)
       return;
     if (pauseControlHelp) {
       const int pages = ui::controlHelpPageCount(currentControlHelp());
-      controlHelpPage =
-          std::clamp(controlHelpPage + vertical, 0, pages - 1);
+      const int step = vertical != 0 ? vertical : horizontal;
+      controlHelpPage = std::clamp(controlHelpPage + step, 0, pages - 1);
     } else if (pauseCoreOptionsPanel) {
-      movePauseCoreOption(vertical);
+      if (vertical != 0)
+        movePauseCoreOption(vertical);
+      else
+        changePauseCoreOption(horizontal);
     } else if (pauseVideoPanel) {
-      pauseVideoRow = std::clamp(pauseVideoRow + vertical, 0,
-                                 ui::kPauseVideoRowCount - 1);
-    } else {
+      if (vertical != 0)
+        pauseVideoRow = std::clamp(pauseVideoRow + vertical, 0,
+                                   ui::kPauseVideoRowCount - 1);
+      else
+        adjustPauseVideo(pauseVideoRow, horizontal);
+    } else if (vertical != 0) {
       pauseList.move(vertical);
+    } else if (horizontal != 0) {
+      moveStateSlot(horizontal);
     }
-  };
-
-  auto menuStickDirection = [&]() -> int {
-#if defined(MRG_PLATFORM_TRIMUI)
-    if (brickJoystick != nullptr) {
-      const Sint16 value = SDL_JoystickGetAxis(brickJoystick, 0);
-      if (value <= -22000)
-        return -1;
-      if (value >= 22000)
-        return 1;
-      return 0;
-    }
-#endif
-    if (controller != nullptr) {
-      const Sint16 value = SDL_GameControllerGetAxis(
-          controller, SDL_CONTROLLER_AXIS_LEFTX);
-      if (value <= -settings.input.analogDeadZone)
-        return -1;
-      if (value >= settings.input.analogDeadZone)
-        return 1;
-    }
-    return 0;
-  };
-
-  // The same step the axis event takes when the stick first moves.
-  auto stepMenuFromStick = [&](int direction) {
-    if (screen == Screen::Home)
-      ui::moveSelection(selectedGame, direction,
-                        ui::homeSlotCount(gameLibrary));
-    else if (screen == Screen::Management &&
-             managementDialog != ui::ManagementDialog::Menu &&
-             managementDialog != ui::ManagementDialog::Info)
-      managementConfirm.selectDirection(direction);
   };
 
   while (running) {
@@ -1960,7 +1963,7 @@ int Application::run(int argc, char **argv) {
       if (screen != Screen::Settings) {
         if (const auto direction =
                 menuStickRepeat.handleMenuEvent(event, SDL_GetTicks64())) {
-          applyMenuStickDirection(*direction);
+          applyMenuStickDirection(*direction, false);
           continue;
         }
       } else {
@@ -2086,18 +2089,6 @@ int Application::run(int argc, char **argv) {
             quitConfirm = false;
           else
             managementDialog = ui::ManagementDialog::Menu;
-        } else if (managementModal && !quitConfirm &&
-                   event.type == SDL_CONTROLLERAXISMOTION &&
-                   event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX &&
-                   SDL_GetTicks64() - lastAxisMove > 240) {
-          const int direction = event.caxis.value < -22000 ? -1 :
-                                event.caxis.value > 22000 ? 1 : 0;
-          if (direction != 0) {
-            dialog.selectDirection(direction);
-            lastAxisMove = SDL_GetTicks64();
-            heldMoveDirection = direction;
-            nextHeldMove = lastAxisMove + input::kMenuRepeatDelayMs;
-          }
         }
         continue;
       }
@@ -2328,19 +2319,6 @@ int Application::run(int argc, char **argv) {
             moveStateSlot(1);
           else if (button == SDL_CONTROLLER_BUTTON_A)
             executePauseAction();
-        } else if (event.type == SDL_CONTROLLERAXISMOTION &&
-                   SDL_GetTicks64() - lastAxisMove > 240) {
-          const int direction = event.caxis.value < -22000
-                                    ? -1
-                                    : (event.caxis.value > 22000 ? 1 : 0);
-          if (direction != 0 && event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
-            moveStateSlot(direction);
-            lastAxisMove = SDL_GetTicks64();
-          } else if (direction != 0 &&
-                     event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
-            pauseList.move(direction);
-            lastAxisMove = SDL_GetTicks64();
-          }
         } else if (event.type == SDL_MOUSEBUTTONDOWN) {
           float x = 0.0f;
           float y = 0.0f;
@@ -2674,32 +2652,6 @@ int Application::run(int argc, char **argv) {
             managementDialog = ui::ManagementDialog::Menu;
         }
         break;
-      case SDL_CONTROLLERAXISMOTION: {
-        if (screen == Screen::Settings ||
-            (screen != Screen::Home && screen != Screen::More &&
-             screen != Screen::Management && screen != Screen::Pause))
-          break;
-        if (SDL_GetTicks64() - lastAxisMove > 240) {
-          const int direction = event.caxis.value < -22000
-                                    ? -1
-                                    : (event.caxis.value > 22000 ? 1 : 0);
-          if (direction != 0 && event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
-            stepMenuFromStick(direction);
-            lastAxisMove = SDL_GetTicks64();
-            // The frame loop keeps stepping while the stick stays tilted.
-            heldMoveDirection = direction;
-            nextHeldMove = lastAxisMove + input::kMenuRepeatDelayMs;
-          } else if (direction != 0 &&
-                     event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
-            if (screen == Screen::Management &&
-                managementDialog == ui::ManagementDialog::Menu) {
-              managementList.move(direction);
-            }
-            lastAxisMove = SDL_GetTicks64();
-          }
-        }
-        break;
-      }
       default:
         break;
       }
@@ -2713,32 +2665,17 @@ int Application::run(int argc, char **argv) {
       menuDirty = true;
     }
 
-    // Everything the tilt produced has been handled above; a stick that is still
-    // held keeps stepping the menu here, because no further axis event arrives.
-    if (screen == Screen::Home || screen == Screen::Management ||
+    // The press itself already moved the focus. A direction that stays held
+    // sends no further event, so it is stepped again from here, on one cadence
+    // shared by every list in the launcher.
+    if (quitConfirm || screen == Screen::Home || screen == Screen::Management ||
         screen == Screen::More || screen == Screen::Pause) {
       if (const auto direction = menuStickRepeat.poll(SDL_GetTicks64())) {
-        applyMenuStickDirection(*direction);
+        applyMenuStickDirection(*direction, true);
         menuDirty = true;
       }
     } else {
       menuStickRepeat.reset();
-    }
-    if (screen == Screen::Home || screen == Screen::Management) {
-      const int stick = menuStickDirection();
-      const Uint64 now = SDL_GetTicks64();
-      if (stick == 0) {
-        heldMoveDirection = 0;
-      } else if (stick != heldMoveDirection) {
-        heldMoveDirection = stick;
-        nextHeldMove = now + input::kMenuRepeatDelayMs;
-      } else if (now >= nextHeldMove) {
-        stepMenuFromStick(stick);
-        nextHeldMove = now + input::kMenuRepeatIntervalMs;
-        menuDirty = true;
-      }
-    } else {
-      heldMoveDirection = 0;
     }
 
     {
