@@ -1105,6 +1105,13 @@ int Application::run(int argc, char **argv) {
            " phase=" + std::to_string(static_cast<int>(updateStatus.phase));
   };
   auto triggerUpdate = [&] {
+    // A press while a phase is already running used to fall through to the
+    // guard and report "did not start", which is what a press during a
+    // download looked like. Say what is actually happening instead.
+    if (updater.busy()) {
+      showBanner("Still working...", 2000);
+      return;
+    }
     util::Updater::Paths paths;
     paths.pakDirectory = currentPakDirectory();
     paths.workDirectory = config::dataSubdirectory("update", "");
@@ -1114,6 +1121,8 @@ int Application::run(int argc, char **argv) {
     case util::UpdatePhase::Available:
       if (!updater.startInstall(bundle, insecure))
         showBanner(updateDiagnostics(), 5000);
+      else
+        updateStatus.phase = util::UpdatePhase::Downloading;
       break;
     case util::UpdatePhase::Staged: {
       std::string script;
