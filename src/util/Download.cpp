@@ -1,5 +1,7 @@
 #include "util/Download.hpp"
 
+#include "config/AppPaths.hpp"
+
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -221,6 +223,15 @@ DownloadStatus classifyWget(int code) {
 DownloadStatus downloadFile(const std::string &url, const std::string &target, std::uint64_t maximumBytes,
                             std::uint64_t &written, std::string &error,
                             const DownloadOptions &options) {
+  // Every caller downloads over TLS from a device that ships no CA store, so the
+  // bundle next to the pak is discovered here, once: a caller that forgets to
+  // pass one still gets a verified connection, and a card without a bundle
+  // falls back to an unverified one instead of failing.
+  DownloadOptions resolved = options;
+  if (resolved.caBundle.empty())
+    resolved.caBundle = config::certificateBundlePath();
+  if (resolved.caBundle.empty())
+    resolved.allowInsecure = true;
   written = 0;
   // The cap is applied twice: curl refuses a body larger than the limit before
   // it writes anything, and the result is checked afterwards because wget has
@@ -228,9 +239,9 @@ DownloadStatus downloadFile(const std::string &url, const std::string &target, s
   std::vector<std::string> curl{"curl", "-fsSL", "--retry", "2", "--max-time", "120"};
   // The firmware has no CA store, so an HTTPS request there has to name a
   // bundle or give up on verification; without one curl fails with code 60.
-  if (!options.caBundle.empty()) {
-    curl.insert(curl.end(), {"--cacert", options.caBundle});
-  } else if (options.allowInsecure) {
+  if (!resolved.caBundle.empty()) {
+    curl.insert(curl.end(), {"--cacert", resolved.caBundle});
+  } else if (resolved.allowInsecure) {
     curl.push_back("--insecure");
   }
   if (maximumBytes != 0) {
@@ -249,9 +260,9 @@ DownloadStatus downloadFile(const std::string &url, const std::string &target, s
     // build is installed beside it as wget-ssl (GNU Wget), which takes the
     // same bundle the curl call uses.
     std::vector<std::string> wgetSsl{"wget-ssl", "-q", "-T", "60"};
-    if (!options.caBundle.empty())
-      wgetSsl.insert(wgetSsl.end(), {"--ca-certificate", options.caBundle});
-    else if (options.allowInsecure)
+    if (!resolved.caBundle.empty())
+      wgetSsl.insert(wgetSsl.end(), {"--ca-certificate", resolved.caBundle});
+    else if (resolved.allowInsecure)
       wgetSsl.push_back("--no-check-certificate");
     wgetSsl.insert(wgetSsl.end(), {"-O", target, url});
     ProgramResult fetcher = runProgram(wgetSsl);
