@@ -28,7 +28,7 @@ struct StateSlotView {
   SDL_Texture *thumbnail = nullptr;
 };
 
-[[nodiscard]] ActionList pauseActions(bool directGame,
+[[nodiscard]] ActionList pauseActions(bool quitAfterGame,
                                       i18n::Language language);
 
 void drawPauseMenu(SDL_Renderer *renderer, std::string_view gameTitle,

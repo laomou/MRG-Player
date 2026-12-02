@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "app/LaunchOptions.hpp"
+#include "app/LaunchPlan.hpp"
 #include "config/AppPaths.hpp"
 #include "config/DataLayout.hpp"
 #include "config/InputBindings.hpp"
@@ -292,6 +293,14 @@ int Application::run(int argc, char **argv) {
     std::fprintf(stderr, "%s\n", options.error.c_str());
     return 1;
   }
+  // Resolve the ROM before opening a window: a direct launch is a different
+  // kind of session, not a menu that happens to start on the game screen.
+  const LaunchPlan launchPlan = makeLaunchPlan(options);
+  if (!launchPlan.error.empty()) {
+    std::fprintf(stderr, "%s\n", launchPlan.error.c_str());
+    return 1;
+  }
+  const bool directGame = launchPlan.directGame();
 
   if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) !=
       0) {
@@ -474,7 +483,8 @@ int Application::run(int argc, char **argv) {
   // library that already holds games is never rescanned on boot: a full card
   // would otherwise delay every launch. slotCount() pads the Home grid with
   // placeholders, so only entries() tells an empty library apart from a used one.
-  if (!options.smokeTest() && gameLibrary.entries().empty()) {
+  // A direct launch never shows the shelf, so it does not pay for the scan.
+  if (!options.smokeTest() && !directGame && gameLibrary.entries().empty()) {
     const library::RomScanSummary scanned =
         library::importGames(config::romSearchDirectories(), gameLibrary);
     if (scanned.imported > 0)
@@ -485,7 +495,10 @@ int Application::run(int argc, char **argv) {
   // the stock launcher looks too. cover-names.json holds the lookup names the
   // player can edit.
   ui::CoverCache coverCache;
-  coverCache.initialize(config::coverNamesPath(), config::coverDirectories());
+  // The shelf is the only cover consumer, and a direct launch starts in the
+  // game; an empty cache keeps cover-name and network work off that path.
+  if (!directGame)
+    coverCache.initialize(config::coverNamesPath(), config::coverDirectories());
   bool running = true;
   bool startupRomFailed = false;
   Screen screen = options.smokeSettings ? Screen::Settings : Screen::Home;
@@ -1012,7 +1025,7 @@ int Application::run(int argc, char **argv) {
     finishSession();
     rewindHeld = false;
     clearStateSlots();
-    if (options.directGame) {
+    if (launchPlan.quitsAfterGame()) {
       // Started from the desktop's game list: leaving the game goes back to the
       // desktop instead of dropping the player into a library they never saw.
       running = false;
@@ -1044,7 +1057,7 @@ int Application::run(int argc, char **argv) {
     gameEntryHintVisible = false;
     pauseControlHelp = false;
     controlHelpPage = 0;
-    pauseList = ui::pauseActions(options.directGame, currentLanguage());
+    pauseList = ui::pauseActions(launchPlan.quitsAfterGame(), currentLanguage());
     pauseVideoPanel = false;
     pauseVideoRow = 0;
     pauseCoreOptionsPanel = false;
@@ -1639,7 +1652,7 @@ int Application::run(int argc, char **argv) {
       startupRomFailed = true;
       running = false;
     }
-  } else if (!options.romPath.empty() && !options.directGame) {
+  } else if (!options.romPath.empty() && !directGame) {
     const library::GameEntry smokeGame{
         paths::toUtf8(paths::fromUtf8(options.romPath).stem()), "Smoke Test",
         options.romPath, game::detectPlatform(options.romPath)};
@@ -1719,39 +1732,19 @@ int Application::run(int argc, char **argv) {
   }
 #endif
 
-  // A ROM on the command line is the whole session: the stock desktop starts an
-  // emulator with the ROM the player picked, so the entry comes from that path
-  // instead of the scanned library, and the library screen never opens. The
-  // platform is read from the path, so a card folder such as Roms/FC decides it
-  // exactly as it does for an import.
-  if (options.directGame && !options.romPath.empty()) {
-    const game::GamePlatform startupPlatform =
-        game::detectPlatform(options.romPath);
-    std::error_code romError;
-    if (!std::filesystem::is_regular_file(paths::fromUtf8(options.romPath),
-                                          romError)) {
-      std::fprintf(stderr, "Cannot open ROM: %s\n", options.romPath.c_str());
-      startupRomFailed = true;
+  // A direct launch is the whole session: the plan has already resolved the
+  // ROM and its content id, so Application only starts and then obeys the exit
+  // policy when the game ends.
+  if (directGame) {
+    startupRomFailed = !launchPlan.game || !startGame(*launchPlan.game);
+    if (startupRomFailed)
       running = false;
-    } else {
-      // The content id matches what an import would hand out, so the same card
-      // ROM keeps its saves and play time whichever way it is started.
-      std::string startupId =
-          library::contentIdForPath(options.romPath, startupPlatform);
-      if (startupId.empty())
-        startupId = paths::toUtf8(paths::fromUtf8(options.romPath).stem());
-      const library::GameEntry startupGame{
-          std::move(startupId), library::titleForPath(options.romPath),
-          options.romPath, startupPlatform};
-      startupRomFailed = !startGame(startupGame);
-      if (startupRomFailed)
-        running = false;
-    }
   }
 
   // The launcher can start on either screen, so the installer page is filled
-  // once here as well.
-  refreshCoreRows();
+  // once here as well. A direct session never opens Settings.
+  if (!directGame)
+    refreshCoreRows();
 
   // A frame of the display the window opened on. Menus pace themselves by
   // it because SDL only blocks inside present when the driver honours the

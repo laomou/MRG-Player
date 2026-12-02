@@ -268,6 +268,7 @@ add_executable(mrg-player
   src/main.cpp
   src/app/Application.cpp
   src/app/LaunchOptions.cpp
+  src/app/LaunchPlan.cpp
   src/runtime/GameSession.cpp
   src/config/Settings.cpp
   src/i18n/CoreOptionText.cpp
@@ -397,6 +398,20 @@ if(BUILD_TESTING)
   target_compile_features(launch-options-test PRIVATE cxx_std_17)
   target_compile_options(launch-options-test PRIVATE ${MRG_WARNING_FLAGS})
   add_test(NAME launch-options COMMAND launch-options-test)
+
+  add_executable(launch-plan-test
+    tests/LaunchPlanTest.cpp
+    src/app/LaunchOptions.cpp
+    src/app/LaunchPlan.cpp
+    src/config/Settings.cpp
+    src/library/GameLibrary.cpp
+    src/library/RomScanner.cpp
+    src/runtime/RuntimeRegistry.cpp
+  )
+  target_include_directories(launch-plan-test PRIVATE src)
+  mrg_configure_target(launch-plan-test)
+  target_link_libraries(launch-plan-test PRIVATE runtime-libretro)
+  add_test(NAME launch-plan COMMAND launch-plan-test)
 
   add_executable(frame-clock-test tests/FrameClockTest.cpp
     src/runtime/FrameClock.cpp)

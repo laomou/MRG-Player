@@ -111,12 +111,12 @@ SDL_Keycode pausePanelKey(const SDL_Event &event) {
   }
 }
 
-ActionList pauseActions(bool directGame, i18n::Language language) {
+ActionList pauseActions(bool quitAfterGame, i18n::Language language) {
   std::array<TextId, kPauseActionCount> labels{
       TextId::ResumeGame, TextId::SaveState, TextId::LoadState,
       TextId::ConsoleReset, TextId::Display, TextId::CoreOptions,
       TextId::ControlHelp, TextId::ReturnToLibrary};
-  if (directGame)
+  if (quitAfterGame)
     labels.back() = TextId::Quit;
   std::vector<ActionItem> items;
   for (int id = 0; id < kPauseActionCount; ++id)
