@@ -1138,6 +1138,26 @@ int Application::run(int argc, char **argv) {
       break;
     }
   };
+  // What the About page shows on its one row. Empty until something has run, so
+  // the row keeps reporting the version the way it always has.
+  auto aboutUpdateValue = [&] {
+    switch (updateStatus.phase) {
+    case util::UpdatePhase::Checking:
+      return std::string("Checking...");
+    case util::UpdatePhase::UpToDate:
+      return std::string("Up to date");
+    case util::UpdatePhase::Available:
+      return updateStatus.version + " available";
+    case util::UpdatePhase::Downloading:
+      return std::string("Downloading...");
+    case util::UpdatePhase::Staged:
+      return std::string("Restart to install");
+    case util::UpdatePhase::Failed:
+      return std::string("Check failed");
+    default:
+      return std::string();
+    }
+  };
   auto updateBannerText = [&](const util::UpdateStatus &status) {
     switch (status.phase) {
     case util::UpdatePhase::UpToDate:
@@ -2898,7 +2918,8 @@ int Application::run(int argc, char **argv) {
                        bindingCapture.has_value(), activeControllerName(),
                        resolvedControllerStyle(), coreRows, prompts,
                        settingsPage.railFocused(), focusOpacity,
-                           settingsPage.refreshFocused());
+                           settingsPage.refreshFocused(),
+                           aboutUpdateValue());
     } else if (selectedEntryAvailable()) {
       // The drawer sits over the page it was opened from. The wall opened it
       // too, so the covers stay behind it instead of the shelf reappearing.

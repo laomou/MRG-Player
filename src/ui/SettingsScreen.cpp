@@ -617,7 +617,7 @@ void drawSettings(SDL_Renderer *renderer, const AppSettings &settings,
                   config::ControllerStyle resolvedControllerStyle,
                   const std::vector<CoreRow> &cores,
                   const config::InputPrompts &prompts, bool railFocused,
-                  float focusOpacity, bool refreshFocused) {
+                  float focusOpacity, bool refreshFocused, std::string_view aboutValue) {
   // The background no longer borrows a game's palette: one accent for every
   // screen, so the picture never changes colour when the library does.
   Game game{};
@@ -931,8 +931,12 @@ void drawSettings(SDL_Renderer *renderer, const AppSettings &settings,
                    tr(TextId::RescanRomDescription, language), "", game.accent,
                    focusOpacity);
   } else {
+    // The row's value carries the update state; until a check has run it stays
+    // the version, which is the only thing this page had to say before.
+    const std::string shown = aboutValue.empty() ? std::string(MRG_VERSION)
+                                                 : std::string(aboutValue);
     drawSettingRow(renderer, kSettingRows.item(0), true, contentFocused, "MRG PLAYER",
-                   tr(TextId::LauncherDescription, language), MRG_VERSION,
+                   tr(TextId::LauncherDescription, language), shown,
                    game.accent, focusOpacity);
   }
 
