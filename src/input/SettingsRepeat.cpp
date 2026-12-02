@@ -48,7 +48,8 @@ SettingsRepeat::handleMenuEvent(const SDL_Event &event, Uint64 now) {
   case SDL_JOYDEVICEREMOVED: {
     const auto device = event.type == SDL_CONTROLLERDEVICEREMOVED
                             ? event.cdevice.which : event.jdevice.which;
-    if (source_ == Source::Axis && device_ == device)
+    if ((source_ == Source::Axis || source_ == Source::Button) &&
+        device_ == device)
       reset();
     break;
   }
@@ -56,10 +57,24 @@ SettingsRepeat::handleMenuEvent(const SDL_Event &event, Uint64 now) {
     if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
       reset();
     break;
+  case SDL_CONTROLLERBUTTONDOWN: {
+    const auto direction = buttonDirection(event.cbutton.button);
+    if (direction) {
+      // A d-pad direction is a single press: holding it sends nothing more,
+      // and the handheld reports its stick this way. The page steps on the
+      // press itself, so latch it without emitting and let poll() repeat it.
+      (void)press(Source::Button, event.cbutton.which, event.cbutton.button,
+                  *direction, now);
+    } else {
+      reset();
+    }
+    break;
+  }
+  case SDL_CONTROLLERBUTTONUP:
+    release(Source::Button, event.cbutton.which, event.cbutton.button);
+    break;
   case SDL_KEYDOWN:
   case SDL_KEYUP:
-  case SDL_CONTROLLERBUTTONDOWN:
-  case SDL_CONTROLLERBUTTONUP:
   case SDL_MOUSEMOTION:
   case SDL_MOUSEBUTTONDOWN:
   case SDL_MOUSEBUTTONUP:

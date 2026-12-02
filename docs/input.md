@@ -52,6 +52,18 @@ A 或 Start → `Return`；B → `Escape`；X 或 Y → `x`；十字 → 方向�
 所以书架上 `S` 和 `X` 都能开抽屉、`Z` 等同于 Esc、`X`（面键 A）等同于 Enter。
 **只查 P1 的表**，所以 P2 的键不会驱动菜单。
 
+**按住方向只发一个事件。** 菜单不靠事件流计时：`src/input/SettingsRepeat.cpp` 的
+`handleMenuEvent()` 只把方向**锁存**下来，页面把这一次按键当作第一格，之后由帧循环里的
+`menuStickRepeat.poll()` 接着走，节奏是 `kMenuRepeatDelayMs`（320 ms）然后
+`kMenuRepeatIntervalMs`（150 ms）。**掌机的摇杆不是轴事件**：
+`BrickInputAdapter::translateForUi()` 把 `SDL_JOYAXISMOTION` 翻成一次
+`SDL_CONTROLLERBUTTONDOWN`（DPAD_*），回中才发 `BUTTONUP`；真手柄的十字键也只发一次
+按下。所以"按住只走一格"几乎都是某条分支只处理了事件、没接这套计时。
+
+页面这边只有一个入口：`Application.cpp` 的 `applyMenuStickDirection(direction, repeat)`，
+书架、More 页、管理抽屉、暂停界面和它的几个面板都走它。`repeat == true` 表示这是计时的
+重复格，因此"每按一次只能发生一次"的动作（比如切换书架顶部的标签）要判它。
+
 ### 游戏内
 
 `src/app/Application.cpp:2116` 把事件原样交给 runtime：
@@ -82,6 +94,11 @@ A 或 Start → `Return`；B → `Escape`；X 或 Y → `x`；十字 → 方向�
   （`RETRO_DEVICE_ID_JOYPAD_A`）。验证用 `←` 位移或 `z` 转块。
 - **教训 4：同一时序下截图字节相同是正常的。** 仿真是确定的，sha 相同不代表画面卡死，
   要判断输入是否生效，得看**同一局内**按下前后的差。
+- **教训 5：菜单方向不能只靠事件。** 一次倾斜只发一个按下事件，按住不会再发第二个，所以任何
+  "来一个方向事件走一格"的写法都只能走一格。新增列表页时把方向交给
+  `applyMenuStickDirection()`，不要自己记时间戳：`Application.cpp` 里曾经有三份
+  `lastAxisMove` / `nextHeldMove` 拷贝，而 More 页、暂停界面和核心选项正好是没接上的那三个
+  （issue #127）。
 
 ## 5. 怎么验证
 
@@ -89,6 +106,9 @@ A 或 Start → `Return`；B → `Escape`；X 或 Y → `x`；十字 → 方向�
 再从核心的电池存档里读回 `saveRam[8]`（stub core 写的 joypad mask），断言整张 mask 都在。
 同一文件里还有一个**快速点按**用例：`X` 的 keydown 和 keyup 都在 `stepFrame()` 之前送进去，
 核心仍必须读回 A 的 bit。这个用例专门守住上面的一帧锁存。
+
+菜单的连发由 `tests/SettingsRepeatTest.cpp` 守着：它断言一次 d-pad 按下**不**返回方向
+（页面自己走那一格），320 ms 后 `poll()` 才开始重复，换方向会重算延迟，松开就停。
 
 ```sh
 cmake --build build -j 10
