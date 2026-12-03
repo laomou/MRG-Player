@@ -999,8 +999,8 @@ int Application::run(int argc, char **argv) {
     // folders take over the import action instead of pointing at a drag.
     scanRomFolders();
   };
-  // Rebuild the wall's recent order and keep the cursor on one game: the
-  // order changes when a game is played, favourited or removed.
+  // Rebuild the wall's title order and keep the cursor on one game: the
+  // order changes when a game is added, removed or retitled.
   auto keepMoreCursor = [&](const game::GameKey &key) {
     moreOrder = ui::alphabeticalOrder(gameLibrary);
     moreCursor = 0;
