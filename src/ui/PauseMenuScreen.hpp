@@ -68,6 +68,9 @@ inline constexpr int kPauseCoreOptionRows = 6;
 void drawPauseCoreOptionsPanel(SDL_Renderer *renderer, int cursor, int scroll,
                                const runtime::CoreOptionList &options,
                                i18n::Language language, SDL_Color accent);
-int pauseCoreOptionAt(float x, float y, int scroll);
+// The card is only as tall as the options it shows, so a core with two
+// options does not leave the bottom half of the pause menu empty.
+[[nodiscard]] Rect pauseCoreOptionsPanelRect(int total);
+int pauseCoreOptionAt(float x, float y, int scroll, int total);
 
 } // namespace launcher::ui

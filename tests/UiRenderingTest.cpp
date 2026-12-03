@@ -118,7 +118,9 @@ int main(int argc, char **argv) {
   check(unreachable(pauseVideoRowAt, kPauseVideoRowCount) == 0,
         "Every display row answers a click on any canvas");
   check(unreachable(
-            [](float x, float y) { return pauseCoreOptionAt(x, y, 0); },
+            [](float x, float y) {
+              return pauseCoreOptionAt(x, y, 0, kPauseCoreOptionRows);
+            },
             kPauseCoreOptionRows) == 0,
         "Every core option row answers a click on any canvas");
   check(unreachable(
@@ -166,12 +168,18 @@ int main(int argc, char **argv) {
             kPauseReturnHomeAction == 7,
         "The pause card includes controls before returning home");
   for (int row = 0; row < kPauseCoreOptionRows; ++row)
-    check(pauseCoreOptionAt(1000, 284 + row * 45, 0) == row,
+    check(pauseCoreOptionAt(1000, 292 + row * 45, 0,
+                            kPauseCoreOptionRows) == row,
           "Core option row hit target");
-  check(pauseCoreOptionAt(1000, 284, 4) == 4,
+  check(pauseCoreOptionAt(1000, 292, 4, kPauseCoreOptionRows) == 4,
         "Core option hit target follows the scroll offset");
-  check(pauseCoreOptionAt(500, 240, 0) == -1,
+  check(pauseCoreOptionAt(500, 240, 0, kPauseCoreOptionRows) == -1,
         "Gameplay area must not activate core option rows");
+  const Rect twoOptions = pauseCoreOptionsPanelRect(2);
+  check(std::abs(twoOptions.y - (kCanvasHeight - twoOptions.bottom())) < 0.01f,
+        "Core options card is centred on the canvas");
+  check(twoOptions.h < pauseCoreOptionsPanelRect(6).h,
+        "Core options card shrinks with fewer rows");
   for (int row = 0; row < kPauseVideoRowCount; ++row)
     check(pauseVideoRowAt(1000, 292 + row * 64) == row,
           "Display row hit target");
@@ -827,7 +835,7 @@ int main(int argc, char **argv) {
       clearPreview();
       drawPauseCoreOptionsPanel(managementRenderer, 0, 0, {option}, language,
                                 accent);
-      check(pixelEquals(1050, 267, accent) && pixelEquals(1000, 262, kFocusColor),
+      check(pixelEquals(1050, 405, accent) && pixelEquals(1000, 400, kFocusColor),
             "Core option rows retain theme accent and focus ring");
       launcher::AppSettings settings;
       settings.accent = theme;

@@ -22,7 +22,6 @@ struct PauseLayout {
   PanelLayout panel;
   LinearLayout actions;
   LinearLayout videoRows;
-  LinearLayout optionRows;
   LinearLayout slots;
   Rect thumbnail;
   Rect toast;
@@ -63,8 +62,6 @@ const PauseLayout &pauseLayout() {
                    kPauseActionCount, 2};
     out.videoRows = {{content.x, content.y + 53, content.w, 56},
                      kPauseVideoRowCount, 8};
-    out.optionRows = {{content.x, content.y + 53, content.w, 40},
-                      kPauseCoreOptionRows, 5};
     // The card floats over the dimmed picture in the gutter left of the drawer.
     out.thumbnail = {std::max(24.0f, bounds.x - 240), 221, 214, 248};
     // The toast centres on that same gutter instead of running under the panel.
@@ -75,10 +72,48 @@ const PauseLayout &pauseLayout() {
   return layout;
 }
 
-void drawSidebar(SDL_Renderer *renderer, const PauseLayout &layout,
+struct CoreOptionsLayout {
+  PanelLayout panel;
+  LinearLayout rows;
+};
+
+// A core can declare a handful of options or dozens. The card shows at most
+// six rows and scrolls the rest, but its height follows the rows that are
+// actually visible instead of borrowing the pause menu's eight-row height.
+CoreOptionsLayout coreOptionsLayout(int total) {
+  constexpr float kTopInset = 30.0f;
+  constexpr float kBottomInset = 24.0f;
+  constexpr float kHeaderHeight = 91.0f;
+  constexpr float kGap = 13.0f;
+  constexpr float kRowsTop = 53.0f;
+  constexpr float kRowHeight = 40.0f;
+  constexpr float kRowGap = 5.0f;
+  constexpr float kProgressGap = 23.0f;
+  constexpr float kProgressHeight = 16.0f;
+  const int visible = std::clamp(total, 0, kPauseCoreOptionRows);
+  const float rowsHeight =
+      visible > 0 ? visible * kRowHeight + (visible - 1) * kRowGap : 0.0f;
+  // panelLayout() inserts the gap before the footer, so count it once here.
+  const float panelHeight = kTopInset + kHeaderHeight + kGap + kRowsTop +
+                            rowsHeight + kProgressGap + kProgressHeight +
+                            kBottomInset;
+  const Rect &base = pauseLayout().panel.bounds;
+  const Rect bounds{base.x, (kCanvasHeight - panelHeight) / 2, base.w,
+                    panelHeight};
+  const PanelLayout panel = panelLayout(
+      bounds, bounds.inset(29, kTopInset, 29, kBottomInset), kHeaderHeight,
+      kProgressHeight, kGap);
+  CoreOptionsLayout out;
+  out.panel = panel;
+  out.rows = {{panel.content.x, panel.content.y + kRowsTop, panel.content.w,
+               kRowHeight},
+              visible, kRowGap};
+  return out;
+}
+
+void drawSidebar(SDL_Renderer *renderer, const PanelLayout &panel,
                  const std::string &subtitle, i18n::Language language,
                  SDL_Color accent) {
-  const PanelLayout &panel = layout.panel;
   fill(renderer, 0, 0, kCanvasWidth, kCanvasHeight, {2, 5, 12, 64});
   drawPanel(renderer, panel.bounds, 28, {12, 21, 37, 225});
   const Rect header = panel.header;
@@ -141,7 +176,7 @@ void drawPauseMenu(
       std::clamp(stateSlot, 0, kStateSlotCount - 1))];
   const PauseLayout &layout = pauseLayout();
   const PanelLayout &panel = layout.panel;
-  drawSidebar(renderer, layout, std::string(gameTitle), language, accent);
+  drawSidebar(renderer, panel, std::string(gameTitle), language, accent);
   text(renderer, panel.content.x, panel.content.y + 5,
        tr(TextId::StateSlot, language), 1, {174, 188, 208, 255});
   for (int slot = 0; slot < kStateSlotCount; ++slot) {
@@ -226,7 +261,7 @@ void drawPauseVideoPanel(SDL_Renderer *renderer, int row,
                          SDL_Color accent) {
   const PauseLayout &layout = pauseLayout();
   const PanelLayout &panel = layout.panel;
-  drawSidebar(renderer, layout, tr(TextId::GameDisplayTitle, language),
+  drawSidebar(renderer, panel, tr(TextId::GameDisplayTitle, language),
               language, accent);
 
   TextId aspectId = TextId::AspectPixel;
@@ -305,37 +340,43 @@ int pauseActionAt(float x, float y) {
   return pauseLayout().actions.hit(x, y);
 }
 
-int pauseCoreOptionAt(float x, float y, int scroll) {
-  const int row = pauseLayout().optionRows.hit(x, y);
+int pauseCoreOptionAt(float x, float y, int scroll, int total) {
+  if (total <= 0)
+    return -1;
+  const int row = coreOptionsLayout(total).rows.hit(x, y);
   return row < 0 ? -1 : scroll + row;
+}
+
+Rect pauseCoreOptionsPanelRect(int total) {
+  return coreOptionsLayout(total).panel.bounds;
 }
 
 void drawPauseCoreOptionsPanel(SDL_Renderer *renderer, int cursor, int scroll,
                                const runtime::CoreOptionList &options,
                                i18n::Language language, SDL_Color accent) {
-  const PauseLayout &layout = pauseLayout();
+  const int total = static_cast<int>(options.size());
+  const CoreOptionsLayout layout = coreOptionsLayout(total);
   const PanelLayout &panel = layout.panel;
-  drawSidebar(renderer, layout, tr(TextId::CoreOptions, language), language,
+  drawSidebar(renderer, panel, tr(TextId::CoreOptions, language), language,
               accent);
 
-  const int total = static_cast<int>(options.size());
   if (total == 0) {
     text(renderer, static_cast<int>(panel.content.x),
-         static_cast<int>(panel.content.y + 69),
+         static_cast<int>(panel.content.y + 8),
          fitText(tr(TextId::CoreOptionsEmpty, language),
                  static_cast<int>(panel.content.w), 2),
          2, {165, 181, 204, 255});
   } else {
     const int offset =
-        std::clamp(scroll, 0, std::max(0, total - kPauseCoreOptionRows));
-    for (int row = 0; row < kPauseCoreOptionRows; ++row) {
+        std::clamp(scroll, 0, std::max(0, total - layout.rows.count));
+    for (int row = 0; row < layout.rows.count; ++row) {
       const int index = offset + row;
       if (index >= total)
         break;
       const runtime::CoreOption &option =
           options[static_cast<std::size_t>(index)];
       const bool selected = index == cursor;
-      const Rect bounds = layout.optionRows.item(row);
+      const Rect bounds = layout.rows.item(row);
       const float y = bounds.y;
       drawFocusablePlate(renderer, bounds.x, bounds.y, bounds.w, bounds.h, 14,
                          selected ? accent : SDL_Color{255, 255, 255, 16},
@@ -359,10 +400,8 @@ void drawPauseCoreOptionsPanel(SDL_Renderer *renderer, int cursor, int scroll,
            selected ? SDL_Color{24, 24, 39, 255}
                     : accent);
     }
-    const float rowsBottom =
-        layout.optionRows.item(kPauseCoreOptionRows - 1).bottom();
     text(renderer, static_cast<int>(panel.content.x),
-         static_cast<int>(rowsBottom + 23),
+         static_cast<int>(panel.footer.y),
          std::to_string(cursor + 1) + " / " + std::to_string(total), 1,
          {165, 181, 204, 255});
   }
