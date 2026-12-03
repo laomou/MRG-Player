@@ -186,6 +186,21 @@ void testGameCards() {
                 prompts, 1, accentColor(0), &covers);
   snapshot("empty-wall");
   check(covers.requests == 0, "Empty slots do not request cover art");
+  const auto english = i18n::Language::English;
+  const auto emptyFooter = moreFooterHints(0, english, prompts);
+  check(emptyFooter.size() == 1 &&
+            emptyFooter[0].label == i18n::tr(i18n::TextId::Back, english) &&
+            emptyFooter[0].key == prompts.back,
+        "An empty wall footer only names Back");
+  const auto fullFooter = moreFooterHints(1, english, prompts);
+  check(fullFooter.size() == 3 &&
+            fullFooter[0].label ==
+                i18n::tr(i18n::TextId::HintOptions, english) &&
+            fullFooter[1].label == i18n::tr(i18n::TextId::Back, english) &&
+            fullFooter[2].label ==
+                i18n::tr(i18n::TextId::ConfirmControl, english) &&
+            fullFooter[2].accent,
+        "A populated wall footer names options, back and confirm");
 
   game::GameKey favoriteKey;
   for (int i = 0; i < 20; ++i) {

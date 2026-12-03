@@ -8,6 +8,7 @@
 
 #include "config/InputBindings.hpp"
 #include "ui/CoverSource.hpp"
+#include "ui/Primitives.hpp"
 #include "i18n/Localization.hpp"
 #include "library/GameLibrary.hpp"
 
@@ -65,6 +66,10 @@ void drawMoreGames(SDL_Renderer *renderer,
 // The wall scrolls by rows, so the hit test has to know where the grid sits
 // while it is sliding; rowOffset is the same value the drawing uses.
 [[nodiscard]] int moreGameAt(float x, float y, int count, float rowOffset);
+// The wall only names OPTIONS and CONFIRM when there is a cover to act on.
+// With an empty order the only action left is Back, so a dead key is not drawn.
+[[nodiscard]] std::vector<Hint> moreFooterHints(
+    int count, i18n::Language language, const config::InputPrompts &prompts);
 // The shelf is a single page of four columns, so there is no sideways travel
 // to animate and this stays zero.
 [[nodiscard]] float homeRowTarget(int selectedGame, int count);

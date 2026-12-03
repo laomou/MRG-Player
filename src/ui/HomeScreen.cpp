@@ -552,6 +552,20 @@ int moreGameAt(float x, float y, int count, float rowOffset) {
   return -1;
 }
 
+std::vector<Hint> moreFooterHints(int count, i18n::Language language,
+                                  const config::InputPrompts &prompts) {
+  std::vector<Hint> hints;
+  if (count > 0)
+    hints.push_back({i18n::tr(i18n::TextId::HintOptions, language),
+                     prompts.options, false});
+  hints.push_back(
+      {i18n::tr(i18n::TextId::Back, language), prompts.back, false});
+  if (count > 0)
+    hints.push_back({i18n::tr(i18n::TextId::ConfirmControl, language),
+                     prompts.confirm, true});
+  return hints;
+}
+
 void drawMoreGames(SDL_Renderer *renderer,
                    const library::GameLibrary &gameLibrary,
                    const std::vector<std::size_t> &order, int cursor,
@@ -670,13 +684,9 @@ void drawMoreGames(SDL_Renderer *renderer,
   if (showFooter) {
     fill(renderer, layout.marginX, dividerY,
          layout.rowRight - layout.marginX, 1, {255, 255, 255, 24});
-    std::vector<Hint> hints;
-    hints.push_back({tr(TextId::HintOptions, language), prompts.options, false});
-    hints.push_back({tr(TextId::Back, language), prompts.back, false});
-    hints.push_back(
-        {tr(TextId::ConfirmControl, language), prompts.confirm, true});
     drawActionRow(renderer, layout.rowRight,
-                  static_cast<float>(kCanvasHeight) - 60.0f, hints);
+                  static_cast<float>(kCanvasHeight) - 60.0f,
+                  moreFooterHints(count, language, prompts));
   }
 }
 
