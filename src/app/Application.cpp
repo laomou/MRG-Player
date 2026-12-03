@@ -2234,8 +2234,9 @@ int Application::run(int argc, char **argv) {
           if (event.button.button == SDL_BUTTON_RIGHT) {
             closePauseCoreOptionsPanel();
           } else if (event.button.button == SDL_BUTTON_LEFT) {
-            const int row = ui::pauseCoreOptionAt(x, y, pauseCoreOptionScroll);
             const int total = static_cast<int>(coreOptionList().size());
+            const int row =
+                ui::pauseCoreOptionAt(x, y, pauseCoreOptionScroll, total);
             if (row >= 0 && row < total) {
               pauseCoreOptionCursor = row;
               changePauseCoreOption(1);
