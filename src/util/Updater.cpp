@@ -17,6 +17,7 @@
 
 #include "util/Download.hpp"
 #include "util/Sha256.hpp"
+#include "util/UpdateScript.hpp"
 #include "util/Utf8Path.hpp"
 #include "util/Version.hpp"
 #include "util/ZipArchive.hpp"
@@ -390,26 +391,8 @@ bool Updater::writeApplyScript(std::string &scriptPath, std::string &error) cons
   // The player still has the pak's executable open, so the script waits for the
   // process to go away before it swaps the folder: a rename of a running
   // directory is fine, a rename of the binary on top of itself is not.
-  script << "#!/bin/sh\n"
-         << "# Written by MRG Player: swaps in the pak it just unpacked.\n"
-         << "target='" << state_->paths.pakDirectory << "'\n"
-         << "staged='" << paths::toUtf8(staged) << "'\n"
-         << "old=\"$target.old\"\n"
-         << "i=0\n"
-         << "while ps | grep -q \"[m]rg-player\"; do\n"
-         << "  sleep 1\n"
-         << "  i=$((i + 1))\n"
-         << "  if [ $i -gt 60 ]; then exit 1; fi\n"
-         << "done\n"
-         << "rm -rf \"$old\"\n"
-         << "mv \"$target\" \"$old\" || exit 1\n"
-         << "if mv \"$staged\" \"$target\"; then\n"
-         << "  rm -rf \"$old\"\n"
-         << "else\n"
-         << "  rm -rf \"$target\"\n"
-         << "  mv \"$old\" \"$target\"\n"
-         << "  exit 1\n"
-         << "fi\n";
+  script << renderUpdateApplyScript(state_->paths.pakDirectory,
+                                     paths::toUtf8(staged));
   if (!script) {
     error = "Cannot finish the update script";
     return false;
