@@ -252,6 +252,7 @@ add_library(runtime-libretro STATIC
   src/runtime/libretro/LibretroRuntime.cpp
   src/util/Download.cpp
   src/util/Sha256.cpp
+  src/util/UpdateScript.cpp
   src/util/Version.cpp
   src/util/Updater.cpp
 )
@@ -452,6 +453,15 @@ if(BUILD_TESTING)
   mrg_configure_target(settings-repeat-test)
   target_link_libraries(settings-repeat-test PRIVATE mrg-platform)
   add_test(NAME settings-repeat COMMAND settings-repeat-test)
+
+  add_executable(update-script-test
+    tests/UpdateScriptTest.cpp
+    src/util/UpdateScript.cpp
+  )
+  target_include_directories(update-script-test PRIVATE src)
+  target_compile_features(update-script-test PRIVATE cxx_std_17)
+  target_compile_options(update-script-test PRIVATE ${MRG_WARNING_FLAGS})
+  add_test(NAME update-script COMMAND update-script-test)
 
   # The data folders are renamed over time; the migration that moves a player's
   # saves and library across is checked on a scratch data root.

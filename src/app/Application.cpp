@@ -36,6 +36,7 @@
 #include "runtime/RuntimeRegistry.hpp"
 #include "runtime/libretro/CoreManager.hpp"
 #include "util/ImageFile.hpp"
+#include "util/UpdateScript.hpp"
 #include "util/Updater.hpp"
 #include "util/Utf8Path.hpp"
 #include "ui/CoverCache.hpp"
@@ -1125,9 +1126,11 @@ int Application::run(int argc, char **argv) {
         showBanner(scriptError, 3000);
         break;
       }
-      const std::string command = "sh " + script + " >/dev/null 2>&1 &";
-      if (std::system(command.c_str()) != 0) {
-        showBanner("Cannot start the update", 3000);
+      std::string launchError;
+      if (!util::launchUpdateApplyScript(script, launchError)) {
+        showBanner(
+            launchError.empty() ? "Cannot start the update" : launchError,
+            3000);
         break;
       }
       requestExit();
