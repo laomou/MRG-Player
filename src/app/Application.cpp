@@ -2658,6 +2658,11 @@ int Application::run(int argc, char **argv) {
       }
     }
 
+    // A quit action has already torn the session down. Drawing now would
+    // present an empty frame and flash the window before it closes.
+    if (!running)
+      break;
+
     syncSettingsLayout();
     if (screen != Screen::Settings || quitConfirm || bindingCapture) {
       settingsRepeat.reset();
